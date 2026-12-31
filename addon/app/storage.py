@@ -53,6 +53,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "quota_fissa_bolletta_mese_eur": 15.0,
     "costo_annuale_gse_eur": 8.54,
     "prezzo_gse_stima_eur_kwh": 0.125,
+    "sim_ac_futuro_eur_kwh": None,
+    "sim_gse_futuro_eur_kwh": None,
     "includi_cer": False,
     "regime_gse": "RID",
     "usa_prezzo_reale_bolletta": True,
@@ -128,6 +130,8 @@ CONFIG_ALLOWED_FIELDS = {
     "quota_fissa_bolletta_mese_eur": "float",
     "costo_annuale_gse_eur": "float",
     "prezzo_gse_stima_eur_kwh": "float",
+    "sim_ac_futuro_eur_kwh": "float",
+    "sim_gse_futuro_eur_kwh": "float",
     "includi_cer": "bool",
     "regime_gse": "str",
     "usa_prezzo_reale_bolletta": "bool",
@@ -139,6 +143,11 @@ CONFIG_ALLOWED_FIELDS = {
     "maintainer_dl_baseline_aarch64": "int",
     "maintainer_dl_baseline_at": "str",
 }
+
+CONFIG_NULLABLE_FIELDS = frozenset({
+    "sim_ac_futuro_eur_kwh",
+    "sim_gse_futuro_eur_kwh",
+})
 
 
 def _coerce(value: Any, kind: str) -> Any:
@@ -278,6 +287,9 @@ class JsonStore:
                 continue
             kind = CONFIG_ALLOWED_FIELDS[field]
             val = _coerce(raw_val, kind)
+            if field in CONFIG_NULLABLE_FIELDS:
+                cfg[field] = None if val is None else max(0.0, float(val))
+                continue
             if val is not None:
                 if field == "regime_gse":
                     val = val.upper() if val.upper() in ("RID", "SSP", "CER") else "RID"

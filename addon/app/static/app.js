@@ -238,7 +238,7 @@
   }
 
   // ---------------- SVG CHARTS ----------------
-  function buildPaybackSvg(cashflow, paybackNettoAnni = null) {
+  function buildPaybackSvg(cashflow, paybackNettoAnni = null, elapsedYears = null) {
     if (!cashflow || !cashflow.length) return "<p class='dim'>Dati insufficienti</p>";
     const W = 700, H = 260, padL = 62, padR = 20, padT = 22, padB = 34;
     const vals = cashflow.flatMap((c) => [c.cumulato_lordo, c.cumulato_netto, 0]);
@@ -251,6 +251,19 @@
     const zeroY = y(0);
     const pathL = cashflow.map((c, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(c.cumulato_lordo).toFixed(1)}`).join(" ");
     const pathN = cashflow.map((c, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)},${y(c.cumulato_netto).toFixed(1)}`).join(" ");
+
+    const hasElapsed = elapsedYears !== null && elapsedYears > 0 && elapsedYears < cashflow.length - 1;
+    let realBand = "";
+    if (hasElapsed) {
+      const ex = x(elapsedYears);
+      const todayLblX = (paybackNettoAnni !== null && Math.abs(ex - x(paybackNettoAnni)) < 46)
+        ? Math.max(padL + 16, ex - 18)
+        : ex;
+      realBand = `
+        <rect x="${padL}" y="${padT}" width="${(ex - padL).toFixed(1)}" height="${(H - padT - padB).toFixed(1)}" fill="var(--primary)" fill-opacity="0.07" />
+        <line x1="${ex.toFixed(1)}" y1="${padT}" x2="${ex.toFixed(1)}" y2="${H - padB}" stroke="var(--primary)" stroke-dasharray="4,3" stroke-opacity="0.65" />
+        <text x="${todayLblX.toFixed(1)}" y="${(H - padB - 6).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="700" fill="var(--primary)">Oggi</text>`;
+    }
 
     let beMarker = "";
     if (paybackNettoAnni !== null && paybackNettoAnni >= 0 && paybackNettoAnni <= cashflow.length - 1) {
@@ -277,18 +290,20 @@
     });
     return `
       <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block">
+        ${realBand}
         ${grid}
         <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--amber)" stroke-width="1.5" stroke-opacity="0.85" />
         <path d="${pathL}" fill="none" stroke="var(--primary)" stroke-width="2.3" />
         <path d="${pathN}" fill="none" stroke="var(--green)" stroke-width="2.8" />
         ${beMarker}
-        ${cashflow.map((c, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(c.cumulato_netto).toFixed(1)}" r="2.8" fill="var(--green)"><title>Anno ${i}: Netto ${fmtEur(c.cumulato_netto, 0)} | Lordo ${fmtEur(c.cumulato_lordo, 0)}</title></circle>`).join("")}
+        ${cashflow.map((c, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(c.cumulato_netto).toFixed(1)}" r="2.8" fill="var(--green)"><title>Anno ${i}${c.is_real ? " (storico reale)" : " (proiezione)"}: Netto ${fmtEur(c.cumulato_netto, 0)} | Lordo ${fmtEur(c.cumulato_lordo, 0)}</title></circle>`).join("")}
         ${xLabels}
       </svg>
       <div class="chart-legend">
         <span class="legend-item"><span class="swatch" style="background:var(--green)"></span>Saldo cumulato con detrazione fiscale</span>
         <span class="legend-item"><span class="swatch" style="background:var(--primary)"></span>Saldo cumulato senza detrazione</span>
         <span class="legend-item"><span class="swatch" style="background:var(--amber)"></span>Pareggio (0 €)</span>
+        ${hasElapsed ? `<span class="legend-item"><span class="swatch" style="background:var(--primary);opacity:0.28"></span>Storico reale | Proiezione futura</span>` : ""}
       </div>`;
   }
 
@@ -438,6 +453,8 @@
             <div class="hero-eyebrow">Rientro investimento${cfg.data_attivazione ? ` · ${esc(cfg.data_attivazione)}` : ""}</div>
             <div class="hero-headline">
               <div class="hero-big">${pb.payback_netto_anni !== null ? `${fmtNum(pb.payback_netto_anni, 1)} anni` : "—"}</div>
+              ${pb.payback_netto_raggiunto ? `<span class="badge badge-ok" title="Il capitale netto risulta già recuperato dallo storico reale">✓ Già ammortizzato</span>` : ""}
+              ${pb.sim_futuro_attivo ? `<span class="badge badge-sim" title="Lo storico passato resta bloccato ai prezzi reali: la simulazione si applica solo agli anni futuri residui">Scenario futuro attivo</span>` : ""}
               <div class="hero-subline">${pb.investimento_lordo > 0 ? `di cassa (rate IRPEF ${pb.detrazione_anni}a) · <b>${pb.payback_netto_semplice_anni !== null ? `${fmtNum(pb.payback_netto_semplice_anni, 1)} anni` : "—"}</b> su costo netto · ${pb.payback_lordo_anni !== null ? `${fmtNum(pb.payback_lordo_anni, 1)} anni` : "—"} senza detrazione` : "Inserisci l'investimento lordo nel simulatore in basso"}</div>
             </div>
             <div class="progress-meta">
@@ -487,7 +504,7 @@
             <span>${acPct}% risparmio</span>
             <span>${gsePct}% vendita GSE</span>
           </div>
-          <div class="kpi-sub">Proiezione: ${fmtEur(pb.beneficio_annuo_proiettato, 0)}/anno</div>
+          <div class="kpi-sub">${pb.sim_futuro_attivo ? `Proiezione futura: ${fmtEur(pb.beneficio_annuo_proiettato, 0)}/anno (reale: ${fmtEur(pb.beneficio_annuo_reale_recente, 0)}/anno)` : `Proiezione: ${fmtEur(pb.beneficio_annuo_proiettato, 0)}/anno`}</div>
         </div>
         <div class="kpi-card c-green">
           <div class="kpi-label">Risparmio consumi evitati</div>
@@ -511,10 +528,10 @@
           <div class="card-header">
             <div>
               <h3 class="card-title">Curva di rientro (Payback 15 anni)</h3>
-              <div class="card-sub">Flusso di cassa cumulato con detrazione sul totale lordo${pb.bonus_tesla > 0 ? ` + ${esc(bonus)}` : ""}</div>
+              <div class="card-sub">Storico reale fino ad oggi + proiezione sul solo capitale residuo${pb.bonus_tesla > 0 ? ` · ${esc(bonus)}` : ""}</div>
             </div>
           </div>
-          <div class="chart-box">${buildPaybackSvg(pb.cashflow_15y, pb.payback_netto_anni)}</div>
+          <div class="chart-box">${buildPaybackSvg(pb.cashflow_15y, pb.payback_netto_anni, pb.elapsed_years)}</div>
         </div>
         <div class="card">
           <div class="card-header">
@@ -603,7 +620,7 @@
           <div class="hero-stat">
             <div class="hero-stat-label">Payback solo batteria</div>
             <div class="hero-stat-value kpi-amber">${(batt.payback_cassa_anni ?? batt.payback_netto_semplice_anni) !== null ? `${fmtNum(batt.payback_cassa_anni ?? batt.payback_netto_semplice_anni, 1)} anni` : "—"}</div>
-            <div class="hero-stat-sub">Cassa IRPEF ${pb.detrazione_anni}a · Netto ${batt.payback_netto_semplice_anni !== null ? `${fmtNum(batt.payback_netto_semplice_anni, 1)}a` : "—"} · Lordo ${batt.payback_lordo_anni !== null ? `${fmtNum(batt.payback_lordo_anni, 1)}a` : "—"} (${batt.costo_batteria_incluso === false ? "aggiunta al totale" : "già nel totale"})</div>
+            <div class="hero-stat-sub">${batt.payback_cassa_raggiunto ? "<b>✓ Ammortizzata</b> · " : ""}Cassa IRPEF ${pb.detrazione_anni}a · Netto ${batt.payback_netto_semplice_anni !== null ? `${fmtNum(batt.payback_netto_semplice_anni, 1)}a` : "—"} · Lordo ${batt.payback_lordo_anni !== null ? `${fmtNum(batt.payback_lordo_anni, 1)}a` : "—"} (${batt.costo_batteria_incluso === false ? "aggiunta al totale" : "già nel totale"})</div>
           </div>` : `
           <div class="hero-stat">
             <div class="hero-stat-label">Payback solo batteria</div>
@@ -659,35 +676,59 @@
             <label>Anni detrazione
               <input type="number" step="1" id="cfg-det-anni" value="${cfg.detrazione_anni}" />
             </label>
-            <label>Valore autoconsumo (€/kWh)
-              <input type="number" step="0.001" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
-              ${ph.last_bill_price ? `<span class="param-hint">Ultima bolletta (${fmtMonth(ph.last_bill_ym)}): <button type="button" class="param-hint-btn" data-apply-input="cfg-ac" data-apply-val="${ph.last_bill_price.toFixed(3)}">${fmtNum(ph.last_bill_price, 3)} €/kWh</button></span>` : ""}
-            </label>
-            <label>Stima GSE mancanti (€/kWh)
-              <input type="number" step="0.001" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
-              ${(ph.last_gse_price || ph.latest_pzo_price) ? `<span class="param-hint">${ph.last_gse_price ? `Ultimo GSE (${fmtMonth(ph.last_gse_ym)}): <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.last_gse_price.toFixed(3)}">${fmtNum(ph.last_gse_price, 3)}</button>` : ""}${ph.avg_gse_price ? ` · Media: <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.avg_gse_price.toFixed(3)}">${fmtNum(ph.avg_gse_price, 3)}</button>` : ""}${ph.latest_pzo_price ? ` · PZO: <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.latest_pzo_price.toFixed(3)}">${fmtNum(ph.latest_pzo_price, 3)}</button>` : ""}</span>` : ""}
-            </label>
             <label>Costo annuale GSE (€)
               <input type="number" step="0.01" id="cfg-gse-fee" value="${cfg.costo_annuale_gse_eur}" />
             </label>
             <div class="params-submit-cell" style="justify-content:flex-end">
-              <button type="submit" class="btn btn-primary">Ricalcola</button>
+              <button type="submit" class="btn btn-primary">Salva e aggiorna</button>
+            </div>
+          </div>
+          <div class="sim-future-box">
+            <div class="sim-future-head">
+              <div>
+                <div class="sim-future-title">Scenario prezzi futuri (What-If · solo da oggi in avanti)</div>
+                <div class="sim-future-note">Lo storico passato è sempre calcolato automaticamente dai prezzi reali di ciascun mese (bollette, GSE e storico HA) e non viene mai riscritto. Compila questi campi solo per simulare prezzi futuri sugli anni residui (vuoto = ritmo reale).</div>
+              </div>
+              ${pb.sim_futuro_attivo ? `<button type="button" id="btn-reset-sim-future" class="btn btn-secondary btn-sm">Ripristina auto</button>` : ""}
+            </div>
+            <div class="sim-future-grid">
+              <label>Autoconsumo futuro (€/kWh)
+                <input type="number" step="0.001" min="0" id="cfg-sim-ac-fut" value="${cfg.sim_ac_futuro_eur_kwh ?? ""}" placeholder="${pb.recent_ac_price_eff != null ? `Auto (~${fmtNum(pb.recent_ac_price_eff, 3)} €/kWh reali)` : "Auto (ritmo reale)"}" />
+              </label>
+              <label>Vendita GSE futura (€/kWh)
+                <input type="number" step="0.001" min="0" id="cfg-sim-gse-fut" value="${cfg.sim_gse_futuro_eur_kwh ?? ""}" placeholder="${pb.recent_gse_price_eff != null ? `Auto (~${fmtNum(pb.recent_gse_price_eff, 3)} €/kWh reali)` : "Auto (ritmo reale)"}" />
+              </label>
             </div>
           </div>
           <div class="sim-toggles">
-            <label class="checkbox-label">
-              <input type="checkbox" id="cfg-use-real-ac" ${useRealAc ? "checked" : ""} />
-              <span>Autoconsumo adattivo mese/mese (<b>bolletta reale → PUN + oneri → fallback</b>)</span>
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" id="cfg-use-adapt-gse" ${useAdaptGse ? "checked" : ""} />
-              <span>Stima GSE adattiva mese/mese (<b>compenso orario HA → Prezzo Zonale/PUN → ultimo GSE</b>)</span>
-            </label>
             <label class="checkbox-label">
               <input type="checkbox" id="cfg-cer" ${cfg.includi_cer ? "checked" : ""} />
               <span>Includi incentivi CER</span>
             </label>
           </div>
+          <details class="fallback-details">
+            <summary>Opzioni avanzate · Prezzi di fallback (usati solo se mancano bollette e sensori HA)</summary>
+            <div class="fallback-body">
+              <div class="sim-future-grid">
+                <label>Fallback autoconsumo (€/kWh)
+                  <input type="number" step="0.001" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
+                </label>
+                <label>Fallback stima GSE (€/kWh)
+                  <input type="number" step="0.001" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
+                </label>
+              </div>
+              <div class="sim-toggles" style="margin-top:0;padding-top:0;border-top:none">
+                <label class="checkbox-label">
+                  <input type="checkbox" id="cfg-use-real-ac" ${useRealAc ? "checked" : ""} />
+                  <span>Autoconsumo adattivo mese/mese (<b>bolletta reale → PUN + oneri → fallback</b>)</span>
+                </label>
+                <label class="checkbox-label">
+                  <input type="checkbox" id="cfg-use-adapt-gse" ${useAdaptGse ? "checked" : ""} />
+                  <span>Stima GSE adattiva mese/mese (<b>compenso orario HA → Prezzo Zonale/PUN → ultimo GSE</b>)</span>
+                </label>
+              </div>
+            </div>
+          </details>
         </form>
       </div>
 
@@ -1453,6 +1494,8 @@
       cfgForm.addEventListener("submit", async (e) => {
         e.preventDefault();
         try {
+          const simAcRaw = document.getElementById("cfg-sim-ac-fut").value.trim();
+          const simGseRaw = document.getElementById("cfg-sim-gse-fut").value.trim();
           const res = await apiPostJson("./api/config", {
             investimento_eur: document.getElementById("cfg-inv").value,
             bonus_tesla_eur: document.getElementById("cfg-bonus").value,
@@ -1460,6 +1503,8 @@
             detrazione_anni: document.getElementById("cfg-det-anni").value,
             tariffa_autoconsumo_eur_kwh: document.getElementById("cfg-ac").value,
             prezzo_gse_stima_eur_kwh: document.getElementById("cfg-gse-est").value,
+            sim_ac_futuro_eur_kwh: simAcRaw === "" ? null : simAcRaw,
+            sim_gse_futuro_eur_kwh: simGseRaw === "" ? null : simGseRaw,
             costo_annuale_gse_eur: document.getElementById("cfg-gse-fee").value,
             includi_cer: document.getElementById("cfg-cer").checked,
             usa_prezzo_reale_bolletta: document.getElementById("cfg-use-real-ac").checked,
@@ -1468,10 +1513,21 @@
           state.data = res.dashboard;
           updateHeader();
           render();
-          showToast("Parametri economici salvati e ricalcolati");
+          showToast("Parametri salvati — storico reale invariato");
         } catch (err) {
           showToast(`Errore: ${err.message}`, "err");
         }
+      });
+    }
+
+    const btnResetSimFut = document.getElementById("btn-reset-sim-future");
+    if (btnResetSimFut) {
+      btnResetSimFut.addEventListener("click", () => {
+        const acEl = document.getElementById("cfg-sim-ac-fut");
+        const gseEl = document.getElementById("cfg-sim-gse-fut");
+        if (acEl) acEl.value = "";
+        if (gseEl) gseEl.value = "";
+        if (cfgForm) cfgForm.requestSubmit();
       });
     }
 

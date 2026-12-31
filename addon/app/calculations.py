@@ -227,6 +227,142 @@ def _gse_expected_dates(ym: str, sched: dict[str, int]) -> dict[str, Any]:
     }
 
 
+def _parse_optional_nonneg_float(raw: Any) -> float | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        if isinstance(raw, str):
+            raw = raw.strip().replace(",", ".")
+            if raw == "":
+                return None
+        val = float(raw)
+        if val != val:  # NaN
+            return None
+        return max(0.0, val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _build_two_phase_payback(
+    *,
+    inv_netto_bonus: float,
+    inv_netto_fiscale: float,
+    detrazione_annua: float,
+    detrazione_anni: int,
+    realized_segments: list[tuple[float, float]],
+    future_annual_benefit: float,
+    horizon_years: int = 15,
+    max_search_years: int = 30,
+) -> dict[str, Any]:
+    """Compute exact two-phase payback: frozen realized history + future projection on remaining capital."""
+    max_t = float(max(horizon_years, max_search_years))
+    raw_segments: list[tuple[float, float, float, bool]] = []
+    t_cur = 0.0
+    for dt_raw, ben_eur in realized_segments:
+        dt = float(dt_raw or 0.0)
+        if dt <= 0.0:
+            continue
+        raw_segments.append((t_cur, t_cur + dt, float(ben_eur or 0.0) / dt, True))
+        t_cur += dt
+
+    elapsed_years = t_cur
+    if elapsed_years < max_t:
+        raw_segments.append((elapsed_years, max_t, max(0.0, float(future_annual_benefit or 0.0)), False))
+
+    # Collect all integer year boundaries so each atomic sub-segment lies within a single integer year (k-1, k]
+    year_bounds = [float(y) for y in range(1, int(max_t) + 1)]
+    atomic: list[tuple[float, float, float, bool]] = []
+    for t0, t1, rate_lordo, is_real in raw_segments:
+        if t1 <= t0 + 1e-12:
+            continue
+        cuts = [t0]
+        for yb in year_bounds:
+            if t0 + 1e-12 < yb < t1 - 1e-12:
+                cuts.append(yb)
+        cuts.append(t1)
+        for i in range(len(cuts) - 1):
+            a, b = cuts[i], cuts[i + 1]
+            if b - a > 1e-12:
+                atomic.append((a, b, rate_lordo, is_real))
+
+    cum_lordo = -float(inv_netto_bonus)
+    cum_netto = -float(inv_netto_bonus)
+    cum_semplice = -float(inv_netto_fiscale)
+
+    payback_lordo: float | None = None
+    payback_lordo_raggiunto = False
+    payback_netto: float | None = None
+    payback_netto_raggiunto = False
+    payback_semplice: float | None = None
+    payback_semplice_raggiunto = False
+
+    cashflow_15y: list[dict[str, Any]] = [
+        {
+            "anno": 0,
+            "label": "Avvio",
+            "cumulato_lordo": round(cum_lordo, 2),
+            "cumulato_netto": round(cum_netto, 2),
+            "is_real": True,
+        }
+    ]
+    recorded_years: set[int] = set()
+
+    for a, b, rate_lordo, is_real in atomic:
+        dt = b - a
+        # Determine integer year k (1-indexed) containing midpoint of (a, b]
+        mid = 0.5 * (a + b)
+        yr_idx = int(mid) + 1
+        rate_det = detrazione_annua if yr_idx <= detrazione_anni else 0.0
+
+        d_lordo = rate_lordo * dt
+        d_netto = (rate_lordo + rate_det) * dt
+        d_semp = d_lordo
+
+        prev_lordo = cum_lordo
+        prev_netto = cum_netto
+        prev_semp = cum_semplice
+
+        cum_lordo += d_lordo
+        cum_netto += d_netto
+        cum_semplice += d_semp
+
+        if inv_netto_bonus > 0:
+            if payback_lordo is None and prev_lordo < 0.0 <= cum_lordo and d_lordo > 0.0:
+                payback_lordo = a + (-prev_lordo / d_lordo) * dt
+                payback_lordo_raggiunto = is_real
+            if payback_netto is None and prev_netto < 0.0 <= cum_netto and d_netto > 0.0:
+                payback_netto = a + (-prev_netto / d_netto) * dt
+                payback_netto_raggiunto = is_real
+        if inv_netto_fiscale > 0:
+            if payback_semplice is None and prev_semp < 0.0 <= cum_semplice and d_semp > 0.0:
+                payback_semplice = a + (-prev_semp / d_semp) * dt
+                payback_semplice_raggiunto = is_real
+
+        yr_end = int(round(b))
+        if abs(b - yr_end) < 1e-9 and 1 <= yr_end <= horizon_years and yr_end not in recorded_years:
+            recorded_years.add(yr_end)
+            det_yr = detrazione_annua if yr_end <= detrazione_anni else 0.0
+            cashflow_15y.append({
+                "anno": yr_end,
+                "label": f"Anno {yr_end}",
+                "cumulato_lordo": round(cum_lordo, 2),
+                "cumulato_netto": round(cum_netto, 2),
+                "detrazione_anno": round(det_yr, 2),
+                "is_real": yr_end <= elapsed_years + 1e-9,
+            })
+
+    return {
+        "cashflow_15y": cashflow_15y,
+        "elapsed_years": round(elapsed_years, 3),
+        "payback_netto_anni": _r(payback_netto, 1),
+        "payback_netto_raggiunto": payback_netto_raggiunto,
+        "payback_lordo_anni": _r(payback_lordo, 1),
+        "payback_lordo_raggiunto": payback_lordo_raggiunto,
+        "payback_netto_semplice_anni": _r(payback_semplice, 1),
+        "payback_netto_semplice_raggiunto": payback_semplice_raggiunto,
+    }
+
+
 def _build_diagnostics(
     *,
     months_out: list[dict[str, Any]],
@@ -582,6 +718,8 @@ def compute_dashboard(
     includi_cer = bool(cfg.get("includi_cer", False)) or (regime_gse == "CER")
     usa_prezzo_reale = bool(cfg.get("usa_prezzo_reale_bolletta", True))
     usa_stima_gse_adattiva = bool(cfg.get("usa_stima_gse_adattiva", True))
+    sim_ac_futuro = _parse_optional_nonneg_float(cfg.get("sim_ac_futuro_eur_kwh"))
+    sim_gse_futuro = _parse_optional_nonneg_float(cfg.get("sim_gse_futuro_eur_kwh"))
     costo_batteria_eur = float(cfg.get("costo_batteria_eur") or 0.0)
     costo_batteria_incluso = bool(cfg.get("costo_batteria_incluso", True))
     batteria_kwh = float(cfg.get("batteria_kwh") or 0.0)
@@ -759,6 +897,7 @@ def compute_dashboard(
     pv_ha_comp_eur = 0.0
     pv_active_months = 0
     pv_active_equiv_months = 0.0
+    pv_history: list[dict[str, Any]] = []
 
     # For 2025 monthly baseline vs PV era
     prel_2025_by_cal_month: dict[int, float] = {}
@@ -954,13 +1093,17 @@ def compute_dashboard(
 
         if is_pv_era:
             pv_active_months += 1
-            if ym == activation_ym:
+            if ym == activation_ym and is_current_month:
                 act_day = int(activation_date[8:10])
-                pv_active_equiv_months += max(0.1, (dim - act_day + 1) / dim)
+                m_equiv = max(0.1, max(1, int(today_str[8:10]) - act_day + 1) / dim)
+            elif ym == activation_ym:
+                act_day = int(activation_date[8:10])
+                m_equiv = max(0.1, (dim - act_day + 1) / dim)
             elif is_current_month:
-                pv_active_equiv_months += max(0.1, int(today_str[8:10]) / dim)
+                m_equiv = max(0.1, int(today_str[8:10]) / dim)
             else:
-                pv_active_equiv_months += 1.0
+                m_equiv = 1.0
+            pv_active_equiv_months += m_equiv
 
             pv_asm_prel += asm_prel or 0.0
             pv_asm_imm += asm_imm or 0.0
@@ -977,8 +1120,24 @@ def compute_dashboard(
             if batt_out is not None and batt_out > 0:
                 pv_batt_out_kwh += batt_out
             gse_m_px = gse_eur_kwh if gse_eur_kwh is not None else gse_est_m_price
+            m_batt_gain_eur = 0.0
             if (batt_out or 0.0) > 0 or (batt_in or 0.0) > 0:
-                pv_batt_gain_eur += ((batt_out or 0.0) * tariffa_ac_eff) - ((batt_in or 0.0) * gse_m_px)
+                m_batt_gain_eur = ((batt_out or 0.0) * tariffa_ac_eff) - ((batt_in or 0.0) * gse_m_px)
+                pv_batt_gain_eur += m_batt_gain_eur
+            imm_for_hist = asm_imm if asm_imm is not None else (ha_full.get("shelly_immissione") or 0.0)
+            pv_history.append({
+                "month": ym,
+                "m_equiv": m_equiv,
+                "ben_eur": beneficio_tot_eur,
+                "risp_ac_eur": risp_ac_eur,
+                "gse_eff": gse_eff,
+                "cer_eff": cer_eff,
+                "ac_kwh": autoconsumo_kwh or 0.0,
+                "imm_kwh": imm_for_hist,
+                "batt_in": batt_in or 0.0,
+                "batt_out": batt_out or 0.0,
+                "batt_gain_eur": m_batt_gain_eur,
+            })
             pv_f1_prel += f1_prel
             pv_f2_prel += f2_prel
             pv_f3_prel += f3_prel
@@ -1223,51 +1382,77 @@ def compute_dashboard(
     beneficio_con_stime = beneficio_reale + pv_gse_rid_stime
 
     annual_factor = 12.0 / pv_active_equiv_months if pv_active_equiv_months > 0 else 0.0
-    # Annualized recurring benefit (subtracting 1x annual GSE fee instead of scaling it wrongly)
-    base_recurring = pv_risparmio_ac_eur + pv_gse_rid_reale + pv_gse_rid_stime + pv_cer_eur
-    beneficio_annuo_proiettato = max(0.0, base_recurring * annual_factor - annual_gse_fee)
 
-    payback_lordo_anni = (
-        inv_netto_bonus / beneficio_annuo_proiettato
-        if (inv_netto_bonus > 0 and beneficio_annuo_proiettato > 0)
-        else None
-    )
-    payback_netto_semplice_anni = (
-        inv_netto_fiscale / beneficio_annuo_proiettato
-        if (inv_netto_fiscale > 0 and beneficio_annuo_proiettato > 0)
-        else None
-    )
-
-    # Exact year-by-year cashflow payback WITH IRPEF deduction installments
-    cashflow_15y: list[dict[str, Any]] = []
-    cum_lordo = -inv_netto_bonus
-    cum_netto = -inv_netto_bonus
-    payback_netto_anni: float | None = None
-    for yr in range(0, 16):
-        if yr == 0:
-            cashflow_15y.append({
-                "anno": 0,
-                "label": "Avvio",
-                "cumulato_lordo": round(cum_lordo, 2),
-                "cumulato_netto": round(cum_netto, 2),
-            })
+    # Recent trailing 12-month window (capped cleanly at 12.0 equiv months when history > 12m)
+    win_months = 0.0
+    win_ac_eur = 0.0
+    win_gse_eur = 0.0
+    win_cer_eur = 0.0
+    win_ac_kwh = 0.0
+    win_imm_kwh = 0.0
+    win_batt_in = 0.0
+    win_batt_out = 0.0
+    win_batt_gain_eur = 0.0
+    for entry in reversed(pv_history):
+        me = float(entry["m_equiv"])
+        if me <= 0.0:
             continue
-        prev_netto = cum_netto
-        det_yr = detrazione_annua if yr <= detrazione_anni else 0.0
-        gain_yr_lordo = beneficio_annuo_proiettato
-        gain_yr_netto = beneficio_annuo_proiettato + det_yr
-        cum_lordo += gain_yr_lordo
-        cum_netto += gain_yr_netto
-        if payback_netto_anni is None and inv_netto_bonus > 0 and cum_netto >= 0 and gain_yr_netto > 0:
-            frac = abs(prev_netto) / gain_yr_netto
-            payback_netto_anni = (yr - 1) + frac
-        cashflow_15y.append({
-            "anno": yr,
-            "label": f"Anno {yr}",
-            "cumulato_lordo": round(cum_lordo, 2),
-            "cumulato_netto": round(cum_netto, 2),
-            "detrazione_anno": round(det_yr, 2),
-        })
+        rem = 12.0 - win_months
+        if rem <= 1e-9:
+            break
+        w = 1.0 if me <= rem + 1e-9 else (rem / me)
+        win_months += me * w
+        win_ac_eur += entry["risp_ac_eur"] * w
+        win_gse_eur += entry["gse_eff"] * w
+        win_cer_eur += entry["cer_eff"] * w
+        win_ac_kwh += entry["ac_kwh"] * w
+        win_imm_kwh += entry["imm_kwh"] * w
+        win_batt_in += entry["batt_in"] * w
+        win_batt_out += entry["batt_out"] * w
+        win_batt_gain_eur += entry["batt_gain_eur"] * w
+
+    win_factor = (12.0 / win_months) if win_months > 0.0 else 0.0
+    fut_ac_kwh_yr = win_ac_kwh * win_factor
+    fut_imm_kwh_yr = win_imm_kwh * win_factor
+    fut_cer_eur_yr = win_cer_eur * win_factor
+    fut_batt_in_yr = win_batt_in * win_factor
+    fut_batt_out_yr = win_batt_out * win_factor
+    recent_ac_eur_yr = win_ac_eur * win_factor
+    recent_gse_eur_yr = win_gse_eur * win_factor
+    recent_batt_gain_yr = win_batt_gain_eur * win_factor
+
+    recent_ac_price_eff = (recent_ac_eur_yr / fut_ac_kwh_yr) if fut_ac_kwh_yr > 0.0 else None
+    recent_gse_price_eff = (recent_gse_eur_yr / fut_imm_kwh_yr) if fut_imm_kwh_yr > 0.0 else None
+    beneficio_annuo_reale_recente = (
+        max(0.0, recent_ac_eur_yr + recent_gse_eur_yr + fut_cer_eur_yr - annual_gse_fee)
+        if win_months > 0.0
+        else 0.0
+    )
+
+    sim_futuro_attivo = (sim_ac_futuro is not None) or (sim_gse_futuro is not None)
+    fut_ac_eur_yr = (fut_ac_kwh_yr * sim_ac_futuro) if sim_ac_futuro is not None else recent_ac_eur_yr
+    fut_gse_eur_yr = (fut_imm_kwh_yr * sim_gse_futuro) if sim_gse_futuro is not None else recent_gse_eur_yr
+    beneficio_annuo_proiettato = (
+        max(0.0, fut_ac_eur_yr + fut_gse_eur_yr + fut_cer_eur_yr - annual_gse_fee)
+        if win_months > 0.0
+        else 0.0
+    )
+
+    # Exact two-phase payback: frozen realized history + future projection on remaining capital only
+    plant_pb = _build_two_phase_payback(
+        inv_netto_bonus=inv_netto_bonus,
+        inv_netto_fiscale=inv_netto_fiscale,
+        detrazione_annua=detrazione_annua,
+        detrazione_anni=detrazione_anni,
+        realized_segments=[(e["m_equiv"] / 12.0, e["ben_eur"]) for e in pv_history],
+        future_annual_benefit=beneficio_annuo_proiettato,
+        horizon_years=15,
+        max_search_years=30,
+    )
+    cashflow_15y = plant_pb["cashflow_15y"]
+    payback_netto_anni = plant_pb["payback_netto_anni"]
+    payback_lordo_anni = plant_pb["payback_lordo_anni"]
+    payback_netto_semplice_anni = plant_pb["payback_netto_semplice_anni"]
 
     # Estimated Unoenergy fixed costs in PV period (informational)
     uno_mesi_coperti = len({m["month"] for m in pv_rows if m["unoenergy_eur"] is not None} | covered_by_bim)
@@ -1366,23 +1551,31 @@ def compute_dashboard(
         regime_gse=regime_gse,
     )
 
-    # Battery ROI summary
+    # Battery ROI summary (two-phase: frozen realized history + future projection on remaining capital)
     batt_eff_pct = (pv_batt_out_kwh / pv_batt_in_kwh * 100.0) if pv_batt_in_kwh > 0 else None
     batt_cycles = (pv_batt_out_kwh / batteria_kwh) if (batteria_kwh > 0 and pv_batt_out_kwh > 0) else None
-    batt_gain_annuo = max(0.0, pv_batt_gain_eur * annual_factor) if pv_batt_out_kwh > 0 else 0.0
+    if pv_batt_out_kwh > 0 or pv_batt_in_kwh > 0:
+        if sim_futuro_attivo:
+            b_ac_px_fut = sim_ac_futuro if sim_ac_futuro is not None else (recent_ac_price_eff or 0.0)
+            b_gse_px_fut = sim_gse_futuro if sim_gse_futuro is not None else (recent_gse_price_eff or 0.0)
+            batt_gain_annuo = max(0.0, (fut_batt_out_yr * b_ac_px_fut) - (fut_batt_in_yr * b_gse_px_fut))
+        else:
+            batt_gain_annuo = max(0.0, recent_batt_gain_yr)
+    else:
+        batt_gain_annuo = 0.0
     batt_netto_fiscale = max(0.0, costo_batteria_eur * (1.0 - detrazione_pct / 100.0)) if costo_batteria_eur > 0 else 0.0
-    batt_payback_cassa: float | None = None
-    if costo_batteria_eur > 0 and batt_gain_annuo > 0:
-        batt_det_tot = costo_batteria_eur * (detrazione_pct / 100.0)
-        batt_det_annua = batt_det_tot / detrazione_anni if detrazione_anni > 0 else 0.0
-        b_cum = -costo_batteria_eur
-        for b_yr in range(1, 31):
-            b_prev = b_cum
-            b_gain = batt_gain_annuo + (batt_det_annua if b_yr <= detrazione_anni else 0.0)
-            b_cum += b_gain
-            if b_cum >= 0 and b_gain > 0:
-                batt_payback_cassa = (b_yr - 1) + (abs(b_prev) / b_gain)
-                break
+    batt_det_tot = costo_batteria_eur * (detrazione_pct / 100.0) if costo_batteria_eur > 0 else 0.0
+    batt_det_annua = (batt_det_tot / detrazione_anni) if (costo_batteria_eur > 0 and detrazione_anni > 0) else 0.0
+    batt_pb = _build_two_phase_payback(
+        inv_netto_bonus=costo_batteria_eur,
+        inv_netto_fiscale=batt_netto_fiscale,
+        detrazione_annua=batt_det_annua,
+        detrazione_anni=detrazione_anni,
+        realized_segments=[(e["m_equiv"] / 12.0, e["batt_gain_eur"]) for e in pv_history],
+        future_annual_benefit=batt_gain_annuo,
+        horizon_years=15,
+        max_search_years=30,
+    )
     battery_summary = {
         "has_data": pv_batt_out_kwh > 0 or pv_batt_in_kwh > 0,
         "batt_in_kwh": round(pv_batt_in_kwh, 2),
@@ -1394,9 +1587,10 @@ def compute_dashboard(
         "costo_batteria_eur": round(costo_batteria_eur, 2),
         "costo_batteria_incluso": costo_batteria_incluso,
         "costo_netto_fiscale_eur": round(batt_netto_fiscale, 2),
-        "payback_lordo_anni": _r(costo_batteria_eur / batt_gain_annuo, 1) if (costo_batteria_eur > 0 and batt_gain_annuo > 0) else None,
-        "payback_netto_semplice_anni": _r(batt_netto_fiscale / batt_gain_annuo, 1) if (batt_netto_fiscale > 0 and batt_gain_annuo > 0) else None,
-        "payback_cassa_anni": _r(batt_payback_cassa, 1),
+        "payback_lordo_anni": batt_pb["payback_lordo_anni"],
+        "payback_netto_semplice_anni": batt_pb["payback_netto_semplice_anni"],
+        "payback_cassa_anni": batt_pb["payback_netto_anni"],
+        "payback_cassa_raggiunto": batt_pb["payback_netto_raggiunto"],
     }
 
     # ARERA F1/F2/F3 summary (PV era)
@@ -1502,9 +1696,20 @@ def compute_dashboard(
                 "beneficio_cumulato_reale": round(beneficio_reale, 2),
                 "beneficio_cumulato_con_stime": round(beneficio_con_stime, 2),
                 "beneficio_annuo_proiettato": round(beneficio_annuo_proiettato, 2),
+                "beneficio_annuo_reale_recente": round(beneficio_annuo_reale_recente, 2),
+                "elapsed_years": plant_pb["elapsed_years"],
+                "recent_window_months": round(win_months, 2),
+                "recent_ac_price_eff": _r(recent_ac_price_eff, 4),
+                "recent_gse_price_eff": _r(recent_gse_price_eff, 4),
+                "sim_futuro_attivo": sim_futuro_attivo,
+                "sim_ac_futuro_eur_kwh": _r(sim_ac_futuro, 4),
+                "sim_gse_futuro_eur_kwh": _r(sim_gse_futuro, 4),
                 "payback_lordo_anni": _r(payback_lordo_anni, 1),
+                "payback_lordo_raggiunto": plant_pb["payback_lordo_raggiunto"],
                 "payback_netto_semplice_anni": _r(payback_netto_semplice_anni, 1),
+                "payback_netto_semplice_raggiunto": plant_pb["payback_netto_semplice_raggiunto"],
                 "payback_netto_anni": _r(payback_netto_anni, 1),
+                "payback_netto_raggiunto": plant_pb["payback_netto_raggiunto"],
                 "pct_ripagato_lordo": _r((beneficio_con_stime / inv_netto_bonus * 100.0) if inv_netto_bonus > 0 else 0.0, 1),
                 "pct_ripagato_netto": _r((beneficio_con_stime / inv_netto_fiscale * 100.0) if inv_netto_fiscale > 0 else 0.0, 1),
                 "cashflow_15y": cashflow_15y,
