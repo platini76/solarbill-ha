@@ -1,4 +1,4 @@
-# SolarBill (`v2.0.0-beta.5`) — Documentazione
+# SolarBill (`v2.0.0-beta.6`) — Documentazione
 
 **SolarBill** è un'App (Add-on) isolata per **Home Assistant OS** che confronta in **sola lettura** le statistiche energetiche di Home Assistant con:
 
@@ -23,7 +23,7 @@
 
 ## Supporta il progetto
 
-- **Comunità Energetica (CER Carbon Zero — requisiti e iscrizione):** https://carbonzero.odoo.com/aderire
+- **Aderisci alla CER (Carbon Zero — requisiti e iscrizione):** https://carbonzero.odoo.com/aderire
 - **GitHub Sponsors:** https://github.com/sponsors/platini76
 - **Buy Me a Coffee:** https://buymeacoffee.com/platini76
 - **Repository e guida completa:** https://github.com/platini76/solarbill-ha-addon

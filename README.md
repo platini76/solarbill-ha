@@ -6,7 +6,8 @@
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.5-f59e0b?style=for-the-badge)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.6-f59e0b?style=for-the-badge)
+[![Build Add-on](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20Add--on-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
 
@@ -83,7 +84,7 @@ Clicca il pulsante **Aggiungi repository** qui sopra, oppure manualmente:
    ```text
    https://github.com/platini76/solarbill-ha-addon
    ```
-4. Cerca **SolarBill**, clicca **Installa** (prima build locale veloce) e poi **Avvia**.
+4. Cerca **SolarBill**, clicca **Installa** (immagini Docker precompilate **`amd64` / `aarch64`** da GitHub Container Registry `ghcr.io`, avvio rapido) e poi **Avvia**.
 5. Attiva **Mostra nella barra laterale** (già preconfigurato tramite Ingress).
 
 ### Passo 2 — Configurare l'impianto e le etichette
@@ -133,7 +134,7 @@ Premi **Ricalcola** per salvare e aggiornare curva, KPI e tempi di rientro.
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.5`)
+## 🧪 Stato della beta (`v2.0.0-beta.6`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.
@@ -147,7 +148,7 @@ Segnalazioni, bug e miglioramenti sono benvenuti nella sezione **Issues**!
 
 Vuoi aderire a una **Comunità Energetica Rinnovabile (CER)** per valorizzare l'energia solare condivisa? SolarBill include una **verifica automatica dei requisiti** per **CER Carbon Zero** (regime `RID`, attivazione dopo `08/08/2025`, assenza di Superbonus 110%, potenza `≤ 1 MW` e nota sull'area prioritaria Nord-Ovest) direttamente in **Impostazioni** e, se il tuo impianto è idoneo come produttore, con una card dedicata e richiudibile in **Panoramica**:
 
-- **[Iscriviti / scopri CER Carbon Zero](https://carbonzero.odoo.com/aderire)**
+- **[Aderisci alla CER Carbon Zero](https://carbonzero.odoo.com/aderire)** *(il link e la card si nascondono automaticamente se hai già attivato `CER` nelle impostazioni).*
 
 ---
 

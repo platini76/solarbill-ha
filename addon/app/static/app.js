@@ -192,6 +192,12 @@
       badge.textContent = "HA offline";
       badge.title = hs.error || "Connessione Home Assistant non disponibile";
     }
+
+    const btnCerFooter = document.getElementById("btn-cer-carbonzero");
+    if (btnCerFooter) {
+      const alreadyCer = !!(state.data?.summary?.cer_carbonzero?.already_in_cer);
+      btnCerFooter.classList.toggle("hidden", alreadyCer);
+    }
   }
 
   function render() {
@@ -602,7 +608,7 @@
           ${cer.imm_kwh > 0 ? `Immetti già <b>${fmtNum(cer.imm_kwh, 0)} kWh</b> in rete: ` : ""}puoi sommare l'incentivo CER al tuo Ritiro Dedicato GSE senza cambiare fornitore né investire nulla. Adesione gratuita fino al <b>${esc(cer.free_until || "31/12/2026")}</b> (dal 2027 quota trattenuta solo dagli incentivi maturati).
         </p>
         <div class="cer-promo-actions">
-          <a class="btn cer-cta-btn" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Scopri come aderire a CER Carbon Zero →</a>
+          <a class="btn cer-cta-btn" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER →</a>
           <span class="cer-promo-note">Soggetto a verifica della cabina primaria tramite codice POD.</span>
         </div>
       </div>` : ""}
@@ -1142,7 +1148,7 @@
         </div>
         ${cer.status === "not_eligible_producer" ? `<p class="cer-promo-text" style="margin-top:10px">Anche se l'impianto non è incentivabile come produttore, puoi comunque aderire come semplice <b>Consumatore</b>.</p>` : ""}
         <div class="cer-promo-actions" style="margin-top:12px">
-          <a class="btn btn-secondary btn-sm" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Vai a CER Carbon Zero ↗</a>
+          ${cer.already_in_cer ? "" : `<a class="btn btn-secondary btn-sm" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER ↗</a>`}
           ${(cer.status === "eligible" && cerDismissed) ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-restore-cer">Mostra di nuovo in Panoramica</button>` : ""}
         </div>
       </div>`;
