@@ -1066,6 +1066,13 @@ html.light .cer-check-pill.area {
   font-size: 13.5px;
 }
 
+.maintainer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* Print / PDF report mode */
 @media print {
   :root {
@@ -1079,7 +1086,7 @@ html.light .cer-check-pill.area {
     --shadow: none;
   }
   body { background: #fff !important; color: #111827 !important; }
-  .topbar-actions, .tabs, .footer-support, #config-form, .alert-upload-link, .btn, .modal, .toast, .cer-promo-card {
+  .topbar-actions, .tabs, .footer-support, #config-form, .alert-upload-link, .btn, .modal, .toast, .cer-promo-card, .maintainer-card {
     display: none !important;
   }
   .topbar { position: static; border-bottom: 1px solid #d0d7e2; }

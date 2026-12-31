@@ -56,6 +56,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "regime_gse": "RID",
     "usa_prezzo_reale_bolletta": False,
     "costo_batteria_eur": 0.0,
+    "mostra_stats_maintainer": False,
     "ha_entities": DEFAULT_HA_ENTITIES,
     "panels": [],
 }
@@ -125,6 +126,7 @@ CONFIG_ALLOWED_FIELDS = {
     "regime_gse": "str",
     "usa_prezzo_reale_bolletta": "bool",
     "costo_batteria_eur": "float",
+    "mostra_stats_maintainer": "bool",
 }
 
 

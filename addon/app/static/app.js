@@ -15,6 +15,8 @@
     haEntitiesError: null,
     haEntitiesLoading: false,
     supportInfo: null,
+    projectStats: null,
+    projectStatsLoading: false,
   };
 
   const MONTH_NAMES = [
@@ -143,6 +145,9 @@
       }
       updateHeader();
       render();
+      if (state.data?.config?.mostra_stats_maintainer && state.projectStats === null && !state.projectStatsLoading) {
+        loadProjectStats(false);
+      }
     } catch (err) {
       if (opts.silent) {
         const badge = document.getElementById("ha-badge");
@@ -159,6 +164,23 @@
           <p>${esc(err.message)}</p>
         </div>`;
       showToast(`Errore: ${err.message}`, "err");
+    }
+  }
+
+  async function loadProjectStats(force = false) {
+    if (!state.data?.config?.mostra_stats_maintainer) {
+      state.projectStats = null;
+      return;
+    }
+    state.projectStatsLoading = true;
+    try {
+      const url = `./api/project-stats${force ? "?refresh=1" : ""}`;
+      state.projectStats = await apiGet(url);
+    } catch (err) {
+      state.projectStats = { enabled: true, error: err.message };
+    } finally {
+      state.projectStatsLoading = false;
+      render();
     }
   }
 
@@ -659,6 +681,58 @@
           </div>
         </form>
       </div>
+
+      ${cfg.mostra_stats_maintainer ? (() => {
+        const ps = state.projectStats || {};
+        const updBadge = ps.error
+          ? `<span class="badge badge-warn">Errore rete</span>`
+          : (ps.update_available
+            ? `<span class="badge badge-warn">↑ Disponibile ${esc(ps.latest_tag || ps.latest_version)}</span>`
+            : (ps.latest_tag
+              ? `<span class="badge badge-ok">✓ Aggiornata (${esc(ps.latest_tag)})</span>`
+              : `<span class="badge badge-muted">${state.projectStatsLoading ? "Caricamento…" : "Verifica…"}</span>`));
+        return `
+      <div class="card maintainer-card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">📊 Statistiche Progetto GitHub (Maintainer)</h3>
+            <div class="card-sub">Visibile solo perché attivato in Impostazioni · <code>ghcr.io</code> conta insieme nuove installazioni e aggiornamenti (pull)</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            ${updBadge}
+            <button type="button" id="btn-refresh-proj-stats" class="btn btn-secondary btn-sm">${state.projectStatsLoading ? "Aggiorno…" : "Aggiorna"}</button>
+          </div>
+        </div>
+        <div class="battery-grid">
+          <div class="hero-stat">
+            <div class="hero-stat-label">Download &amp; Update (ghcr.io)</div>
+            <div class="hero-stat-value kpi-primary">${ps.downloads_total != null ? fmtNum(ps.downloads_total, 0) : "—"}</div>
+            <div class="hero-stat-sub">amd64: ${ps.downloads_amd64 != null ? fmtNum(ps.downloads_amd64, 0) : "—"} · aarch64: ${ps.downloads_aarch64 != null ? fmtNum(ps.downloads_aarch64, 0) : "—"}</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-label">Versione installata</div>
+            <div class="hero-stat-value">${ps.installed_version ? `v${esc(ps.installed_version)}` : "—"}</div>
+            <div class="hero-stat-sub">Ultima GitHub: ${esc(ps.latest_tag || "—")}</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-label">Community GitHub</div>
+            <div class="hero-stat-value kpi-amber">${ps.stars != null ? `${fmtNum(ps.stars, 0)} ★` : "—"}</div>
+            <div class="hero-stat-sub">Fork: ${ps.forks != null ? fmtNum(ps.forks, 0) : "—"} · Issues: ${ps.open_issues != null ? fmtNum(ps.open_issues, 0) : "—"}</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-label">Aggiornato alle</div>
+            <div class="hero-stat-value">${esc(ps.fetched_at || "—")}</div>
+            <div class="hero-stat-sub">Cache 15 min</div>
+          </div>
+        </div>
+        <div class="maintainer-links">
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_amd64_url || "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-amd64")}" target="_blank" rel="noopener noreferrer">Packages amd64 ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_aarch64_url || "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-aarch64")}" target="_blank" rel="noopener noreferrer">Packages aarch64 ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.traffic_url || "https://github.com/platini76/solarbill-ha-addon/graphs/traffic")}" target="_blank" rel="noopener noreferrer">Traffic &amp; Clones (14gg) ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.releases_url || "https://github.com/platini76/solarbill-ha-addon/releases")}" target="_blank" rel="noopener noreferrer">Releases ↗</a>
+        </div>
+      </div>`;
+      })() : ""}
     `;
   }
 
@@ -1210,6 +1284,12 @@
             <input type="file" id="restore-file-input" accept=".json" style="display:none" />
           </div>
         </div>
+        <div class="sim-toggles" style="margin-top:14px">
+          <label class="checkbox-label">
+            <input type="checkbox" id="pc-maintainer-stats" ${cfg.mostra_stats_maintainer ? "checked" : ""} />
+            <span>Mostra statistiche download &amp; release GitHub in Panoramica (modalità maintainer)</span>
+          </label>
+        </div>
       </div>
 
       <div class="card">
@@ -1426,6 +1506,32 @@
         try { localStorage.removeItem("solarbill_cer_banner_dismissed"); } catch (_) {}
         render();
         showToast("Avviso CER Carbon Zero ripristinato in Panoramica");
+      });
+    }
+
+    const btnRefreshProj = document.getElementById("btn-refresh-proj-stats");
+    if (btnRefreshProj) {
+      btnRefreshProj.addEventListener("click", () => loadProjectStats(true));
+    }
+
+    const cbMaint = document.getElementById("pc-maintainer-stats");
+    if (cbMaint) {
+      cbMaint.addEventListener("change", async () => {
+        try {
+          const checked = cbMaint.checked;
+          const res = await apiPostJson("./api/config", { mostra_stats_maintainer: checked });
+          state.data = res.dashboard;
+          if (checked) {
+            await loadProjectStats(true);
+            showToast("Statistiche Maintainer attivate in Panoramica");
+          } else {
+            state.projectStats = null;
+            render();
+            showToast("Statistiche Maintainer nascoste");
+          }
+        } catch (err) {
+          showToast(`Errore: ${err.message}`, "err");
+        }
       });
     }
 

@@ -33,12 +33,134 @@ PORT = int(os.environ.get("PORT", "8099"))
 store = JsonStore(DATA_PATH)
 ha_client = HAStatsClient()
 
+APP_VERSION = "2.0.0-beta.7"
 GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha-addon"
 GITHUB_SPONSORS_URL = "https://github.com/sponsors/platini76"
 BMC_URL = "https://buymeacoffee.com/platini76"
 SPONSORS_BADGE_JSON = "https://img.shields.io/github/sponsors/platini76.json"
 SPONSORS_LIST_JSON = "https://raw.githubusercontent.com/platini76/solarbill-ha-addon/main/sponsors.json"
+GITHUB_API_REPO = "https://api.github.com/repos/platini76/solarbill-ha-addon"
+GITHUB_API_LATEST_RELEASE = "https://api.github.com/repos/platini76/solarbill-ha-addon/releases/latest"
+GHCR_PKG_AMD64_URL = "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-amd64"
+GHCR_PKG_AARCH64_URL = "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-aarch64"
+GITHUB_TRAFFIC_URL = "https://github.com/platini76/solarbill-ha-addon/graphs/traffic"
 _support_cache: dict[str, Any] = {"ts": 0.0, "sponsors_count": None, "sponsors": []}
+_project_stats_cache: dict[str, Any] = {"ts": 0.0, "data": None}
+
+
+def _parse_compact_count(raw: str | None) -> int | None:
+    if not raw:
+        return None
+    s = str(raw).strip().replace(",", "").replace(" ", "")
+    m = re.match(r"^(\d+(?:\.\d+)?)([kKmM]?)$", s)
+    if not m:
+        return None
+    val = float(m.group(1))
+    suf = m.group(2).lower()
+    if suf == "k":
+        val *= 1000.0
+    elif suf == "m":
+        val *= 1_000_000.0
+    return int(round(val))
+
+
+def _extract_ghcr_downloads(html: str) -> int | None:
+    if not html:
+        return None
+    m = re.search(r"Total downloads.*?<h3[^>]*>\s*([^<]+?)\s*</h3>", html, re.S | re.I)
+    return _parse_compact_count(m.group(1)) if m else None
+
+
+async def handle_project_stats(request: web.Request) -> web.Response:
+    if not bool(store.data.get("config", {}).get("mostra_stats_maintainer", False)):
+        return web.json_response({"enabled": False})
+
+    now = time.monotonic()
+    force = request.query.get("refresh") in ("1", "true", "yes")
+    if (not force) and _project_stats_cache["data"] is not None and (now - _project_stats_cache["ts"]) < 900.0:
+        return web.json_response(_project_stats_cache["data"])
+
+    dl_amd64: int | None = None
+    dl_aarch64: int | None = None
+    stars: int | None = None
+    forks: int | None = None
+    open_issues: int | None = None
+    latest_tag = ""
+    latest_url = f"{GITHUB_REPO_URL}/releases"
+    latest_published_at = ""
+
+    timeout = aiohttp.ClientTimeout(total=6)
+    headers = {"User-Agent": "SolarBill-App"}
+
+    async def _get_text(session: aiohttp.ClientSession, url: str) -> str:
+        try:
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    return await resp.text()
+        except Exception as err:
+            _LOGGER.debug("project-stats GET %s failed: %s", url, err)
+        return ""
+
+    async def _get_json(session: aiohttp.ClientSession, url: str) -> dict[str, Any] | None:
+        try:
+            async with session.get(url) as resp:
+                if resp.status == 200:
+                    data = await resp.json()
+                    if isinstance(data, dict):
+                        return data
+        except Exception as err:
+            _LOGGER.debug("project-stats JSON %s failed: %s", url, err)
+        return None
+
+    try:
+        async with aiohttp.ClientSession(timeout=timeout, headers=headers) as session:
+            html_amd64, html_aarch64, repo_json, rel_json = await asyncio.gather(
+                _get_text(session, GHCR_PKG_AMD64_URL),
+                _get_text(session, GHCR_PKG_AARCH64_URL),
+                _get_json(session, GITHUB_API_REPO),
+                _get_json(session, GITHUB_API_LATEST_RELEASE),
+            )
+        dl_amd64 = _extract_ghcr_downloads(html_amd64)
+        dl_aarch64 = _extract_ghcr_downloads(html_aarch64)
+        if repo_json:
+            stars = repo_json.get("stargazers_count")
+            forks = repo_json.get("forks_count")
+            open_issues = repo_json.get("open_issues_count")
+        if rel_json:
+            latest_tag = str(rel_json.get("tag_name") or "").strip()
+            latest_url = str(rel_json.get("html_url") or latest_url).strip()
+            latest_published_at = str(rel_json.get("published_at") or "").strip()
+    except Exception as err:
+        _LOGGER.debug("Errore fetch project-stats: %s", err)
+
+    dl_parts = [x for x in (dl_amd64, dl_aarch64) if x is not None]
+    downloads_total = sum(dl_parts) if dl_parts else None
+    latest_version = latest_tag.lstrip("v") if latest_tag else ""
+    update_available = bool(latest_version and latest_version != APP_VERSION)
+
+    result = {
+        "enabled": True,
+        "installed_version": APP_VERSION,
+        "latest_version": latest_version,
+        "latest_tag": latest_tag,
+        "latest_url": latest_url,
+        "latest_published_at": latest_published_at,
+        "update_available": update_available,
+        "downloads_amd64": dl_amd64,
+        "downloads_aarch64": dl_aarch64,
+        "downloads_total": downloads_total,
+        "stars": stars,
+        "forks": forks,
+        "open_issues": open_issues,
+        "fetched_at": datetime.now().strftime("%H:%M:%S"),
+        "packages_amd64_url": GHCR_PKG_AMD64_URL,
+        "packages_aarch64_url": GHCR_PKG_AARCH64_URL,
+        "traffic_url": GITHUB_TRAFFIC_URL,
+        "releases_url": f"{GITHUB_REPO_URL}/releases",
+    }
+    _project_stats_cache["ts"] = now
+    _project_stats_cache["data"] = result
+    return web.json_response(result)
 
 
 def _labels(cfg: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -502,6 +624,7 @@ def create_app() -> web.Application:
     app.router.add_get("/api/data", handle_data)
     app.router.add_get("/api/ha/entities", handle_ha_entities)
     app.router.add_get("/api/support", handle_support)
+    app.router.add_get("/api/project-stats", handle_project_stats)
     app.router.add_get("/api/backup", handle_backup)
     app.router.add_post("/api/restore", handle_restore)
     app.router.add_post("/api/upload", handle_upload)
