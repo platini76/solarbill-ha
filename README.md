@@ -8,8 +8,8 @@
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.13-f59e0b?style=for-the-badge)
-[![Build App](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.14-f59e0b?style=for-the-badge)
+[![Build App](https://github.com/platini76/solarbill-ha/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha/actions/workflows/build.yml)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20App-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
 
@@ -21,7 +21,7 @@ Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quart
 
 <br/>
 
-[![Aggiungi repository App in Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fplatini76%2Fsolarbill-ha-addon)
+[![Aggiungi repository App in Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fplatini76%2Fsolarbill-ha)
 
 <sub>Clicca il pulsante **My Home Assistant** (EZ-Button) per aprire direttamente lo **Store → Aggiungi repository** nella tua istanza di Home Assistant.</sub>
 
@@ -87,7 +87,7 @@ Clicca il pulsante **Aggiungi repository** qui sopra, oppure manualmente:
 2. Menu **⋮** in alto a destra → **Repository**.
 3. Aggiungi l'URL:
    ```text
-   https://github.com/platini76/solarbill-ha-addon
+   https://github.com/platini76/solarbill-ha
    ```
 4. Cerca **SolarBill**, clicca **Installa** (immagini Docker precompilate **`amd64` / `aarch64`** da GitHub Container Registry `ghcr.io`, avvio rapido) e poi **Avvia**.
 5. Attiva **Mostra nella barra laterale** (già preconfigurato tramite Ingress).
@@ -140,7 +140,7 @@ Premi **Salva e aggiorna** per aggiornare curva, KPI e tempi di rientro.
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.13`)
+## 🧪 Stato della beta (`v2.0.0-beta.14`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.

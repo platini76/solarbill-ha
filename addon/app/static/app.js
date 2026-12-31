@@ -784,10 +784,10 @@
           </div>
         </div>
         <div class="maintainer-links">
-          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_amd64_url || "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-amd64")}" target="_blank" rel="noopener noreferrer">Packages amd64 ↗</a>
-          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_aarch64_url || "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-aarch64")}" target="_blank" rel="noopener noreferrer">Packages aarch64 ↗</a>
-          <a class="btn btn-secondary btn-sm" href="${esc(ps.traffic_url || "https://github.com/platini76/solarbill-ha-addon/graphs/traffic")}" target="_blank" rel="noopener noreferrer">Traffic &amp; Clones (14gg) ↗</a>
-          <a class="btn btn-secondary btn-sm" href="${esc(ps.releases_url || "https://github.com/platini76/solarbill-ha-addon/releases")}" target="_blank" rel="noopener noreferrer">Releases ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_amd64_url || "https://github.com/platini76/solarbill-ha/pkgs/container/solarbill-amd64")}" target="_blank" rel="noopener noreferrer">Packages amd64 ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.packages_aarch64_url || "https://github.com/platini76/solarbill-ha/pkgs/container/solarbill-aarch64")}" target="_blank" rel="noopener noreferrer">Packages aarch64 ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.traffic_url || "https://github.com/platini76/solarbill-ha/graphs/traffic")}" target="_blank" rel="noopener noreferrer">Traffic &amp; Clones (14gg) ↗</a>
+          <a class="btn btn-secondary btn-sm" href="${esc(ps.releases_url || "https://github.com/platini76/solarbill-ha/releases")}" target="_blank" rel="noopener noreferrer">Releases ↗</a>
         </div>
       </div>`;
       })() : ""}

@@ -1,4 +1,4 @@
-name: Build & Publish Add-on
+name: Build & Publish App
 
 on:
   push:
@@ -64,7 +64,7 @@ jobs:
           labels: |
             org.opencontainers.image.title=SolarBill
             org.opencontainers.image.description=SolarBill — Bilancio fotovoltaico per Home Assistant
-            org.opencontainers.image.source=https://github.com/platini76/solarbill-ha-addon
+            org.opencontainers.image.source=https://github.com/platini76/solarbill-ha
             org.opencontainers.image.licenses=MIT
             io.hass.name=SolarBill
             io.hass.version=${{ steps.meta.outputs.version }}

@@ -1,6 +1,6 @@
-# SolarBill (`v2.0.0-beta.12`) — Documentazione
+# SolarBill (`v2.0.0-beta.14`) — Documentazione
 
-**SolarBill** è un'App (Add-on) isolata per **Home Assistant OS** che confronta in **sola lettura** le statistiche energetiche di Home Assistant con:
+**SolarBill** è un'App isolata per **Home Assistant OS** che confronta in **sola lettura** le statistiche energetiche di Home Assistant con:
 
 1. **CSV quartorari del distributore** (`POD;Grandezza;Data;00:00…`, `POD;Data;00:00 - 00:15…`, **e-distribuzione / Portale Consumi ARERA**), inclusi giorni da 25 ore del cambio ora legale.
 2. **Bollette PDF del fornitore** (layout standard e fallback sullo **Scontrino dell'Energia ARERA**), separando automaticamente quota energia e Canone RAI, con controllo duplicati e scostamenti kWh.
@@ -26,4 +26,4 @@
 - **Aderisci alla CER (Carbon Zero — 12 mesi scontati tramite SolarBill, zero fino al 31/12/2027):** https://carbonzero.odoo.com/aderire?utm_source=solarbill
 - **GitHub Sponsors:** https://github.com/sponsors/platini76
 - **Buy Me a Coffee:** https://buymeacoffee.com/platini76
-- **Repository e guida completa:** https://github.com/platini76/solarbill-ha-addon
+- **Repository e guida completa:** https://github.com/platini76/solarbill-ha

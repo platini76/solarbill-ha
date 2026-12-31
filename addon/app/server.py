@@ -33,17 +33,17 @@ PORT = int(os.environ.get("PORT", "8099"))
 store = JsonStore(DATA_PATH)
 ha_client = HAStatsClient()
 
-APP_VERSION = "2.0.0-beta.13"
-GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha-addon"
+APP_VERSION = "2.0.0-beta.14"
+GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha"
 GITHUB_SPONSORS_URL = "https://github.com/sponsors/platini76"
 BMC_URL = "https://buymeacoffee.com/platini76"
 SPONSORS_BADGE_JSON = "https://img.shields.io/github/sponsors/platini76.json"
-SPONSORS_LIST_JSON = "https://raw.githubusercontent.com/platini76/solarbill-ha-addon/main/sponsors.json"
-GITHUB_API_REPO = "https://api.github.com/repos/platini76/solarbill-ha-addon"
-GITHUB_API_LATEST_RELEASE = "https://api.github.com/repos/platini76/solarbill-ha-addon/releases/latest"
-GHCR_PKG_AMD64_URL = "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-amd64"
-GHCR_PKG_AARCH64_URL = "https://github.com/platini76/solarbill-ha-addon/pkgs/container/solarbill-aarch64"
-GITHUB_TRAFFIC_URL = "https://github.com/platini76/solarbill-ha-addon/graphs/traffic"
+SPONSORS_LIST_JSON = "https://raw.githubusercontent.com/platini76/solarbill-ha/main/sponsors.json"
+GITHUB_API_REPO = "https://api.github.com/repos/platini76/solarbill-ha"
+GITHUB_API_LATEST_RELEASE = "https://api.github.com/repos/platini76/solarbill-ha/releases/latest"
+GHCR_PKG_AMD64_URL = "https://github.com/platini76/solarbill-ha/pkgs/container/solarbill-amd64"
+GHCR_PKG_AARCH64_URL = "https://github.com/platini76/solarbill-ha/pkgs/container/solarbill-aarch64"
+GITHUB_TRAFFIC_URL = "https://github.com/platini76/solarbill-ha/graphs/traffic"
 _support_cache: dict[str, Any] = {"ts": 0.0, "sponsors_count": None, "sponsors": []}
 _project_stats_cache: dict[str, Any] = {"ts": 0.0, "data": None}
 
