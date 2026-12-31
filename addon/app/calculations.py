@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 
 ROME_TZ = ZoneInfo("Europe/Rome")
 
-CER_CARBONZERO_URL = "https://carbonzero.odoo.com/aderire"
+CER_CARBONZERO_URL = "https://carbonzero.odoo.com/aderire?utm_source=solarbill"
 CER_CARBONZERO_FOUNDATION_DATE = "2025-08-08"
 _CER_NW_REGEX = re.compile(
     r"\b("
@@ -121,7 +121,7 @@ def _evaluate_cer_carbonzero(
         "priority_area": priority_area,
         "area_label": area_label,
         "imm_kwh": round(float(imm_kwh or 0.0), 0),
-        "free_until": "31/12/2026",
+        "free_until": "31/12/2027",
         "url": CER_CARBONZERO_URL,
     }
 

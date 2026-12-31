@@ -148,7 +148,7 @@ Segnalazioni, bug e miglioramenti sono benvenuti nella sezione **Issues**!
 
 Vuoi aderire a una **Comunità Energetica Rinnovabile (CER)** per valorizzare l'energia solare condivisa? SolarBill include una **verifica automatica dei requisiti** per **CER Carbon Zero** (regime `RID`, attivazione dopo `08/08/2025`, assenza di Superbonus 110%, potenza `≤ 1 MW` e nota sull'area prioritaria Nord-Ovest) direttamente in **Impostazioni** e, se il tuo impianto è idoneo come produttore, con una card dedicata e richiudibile in **Panoramica**:
 
-- **[Aderisci alla CER Carbon Zero](https://carbonzero.odoo.com/aderire)** *(il link e la card si nascondono automaticamente se hai già attivato `CER` nelle impostazioni).*
+- **[Aderisci alla CER Carbon Zero](https://carbonzero.odoo.com/aderire?utm_source=solarbill)** — *vantaggio SolarBill: **12 mesi di adesione scontati**, quota a zero fino al **31/12/2027** (il link e la card si nascondono automaticamente se hai già attivato `CER` nelle impostazioni).*
 
 ---
 

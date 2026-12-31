@@ -23,7 +23,7 @@
 
 ## Supporta il progetto
 
-- **Aderisci alla CER (Carbon Zero — requisiti e iscrizione):** https://carbonzero.odoo.com/aderire
+- **Aderisci alla CER (Carbon Zero — 12 mesi scontati tramite SolarBill, zero fino al 31/12/2027):** https://carbonzero.odoo.com/aderire?utm_source=solarbill
 - **GitHub Sponsors:** https://github.com/sponsors/platini76
 - **Buy Me a Coffee:** https://buymeacoffee.com/platini76
 - **Repository e guida completa:** https://github.com/platini76/solarbill-ha-addon

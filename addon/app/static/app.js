@@ -605,10 +605,10 @@
           <span class="cer-check-pill area">${cer.priority_area ? "★ Area prioritaria Nord-Ovest" : "Tutta Italia · cabina primaria su richiesta"}</span>
         </div>
         <p class="cer-promo-text">
-          ${cer.imm_kwh > 0 ? `Immetti già <b>${fmtNum(cer.imm_kwh, 0)} kWh</b> in rete: ` : ""}puoi sommare l'incentivo CER al tuo Ritiro Dedicato GSE senza cambiare fornitore né investire nulla. Adesione gratuita fino al <b>${esc(cer.free_until || "31/12/2026")}</b> (dal 2027 quota trattenuta solo dagli incentivi maturati).
+          ${cer.imm_kwh > 0 ? `Immetti già <b>${fmtNum(cer.imm_kwh, 0)} kWh</b> in rete: ` : ""}puoi sommare l'incentivo CER al tuo Ritiro Dedicato GSE senza cambiare fornitore né investire nulla. <b>Vantaggio SolarBill:</b> aderendo dall'app hai <b>12 mesi di adesione scontati</b> — quota a zero fino al <b>${esc(cer.free_until || "31/12/2027")}</b> (dal 2028 trattenuta solo dagli incentivi maturati).
         </p>
         <div class="cer-promo-actions">
-          <a class="btn cer-cta-btn" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER →</a>
+          <a class="btn cer-cta-btn" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire?utm_source=solarbill")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER →</a>
           <span class="cer-promo-note">Soggetto a verifica della cabina primaria tramite codice POD.</span>
         </div>
       </div>` : ""}
@@ -1147,8 +1147,9 @@
           <span class="cer-check-pill area">${esc(cer.area_label || "Tutta Italia · cabina primaria su richiesta")}</span>
         </div>
         ${cer.status === "not_eligible_producer" ? `<p class="cer-promo-text" style="margin-top:10px">Anche se l'impianto non è incentivabile come produttore, puoi comunque aderire come semplice <b>Consumatore</b>.</p>` : ""}
+        ${cer.already_in_cer ? "" : `<p class="cer-promo-text" style="margin-top:10px"><b>Vantaggio SolarBill:</b> aderendo dall'app hai 12 mesi di adesione scontati (quota a zero fino al <b>${esc(cer.free_until || "31/12/2027")}</b>).</p>`}
         <div class="cer-promo-actions" style="margin-top:12px">
-          ${cer.already_in_cer ? "" : `<a class="btn btn-secondary btn-sm" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER ↗</a>`}
+          ${cer.already_in_cer ? "" : `<a class="btn btn-secondary btn-sm" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire?utm_source=solarbill")}" target="_blank" rel="noopener noreferrer">Aderisci alla CER ↗</a>`}
           ${(cer.status === "eligible" && cerDismissed) ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-restore-cer">Mostra di nuovo in Panoramica</button>` : ""}
         </div>
       </div>`;
