@@ -582,8 +582,11 @@ def compute_dashboard(
     includi_cer = bool(cfg.get("includi_cer", False)) or (regime_gse == "CER")
     usa_prezzo_reale = bool(cfg.get("usa_prezzo_reale_bolletta", False))
     costo_batteria_eur = float(cfg.get("costo_batteria_eur") or 0.0)
+    costo_batteria_incluso = bool(cfg.get("costo_batteria_incluso", True))
     batteria_kwh = float(cfg.get("batteria_kwh") or 0.0)
-    investimento = float(cfg.get("investimento_eur") or 0.0)
+    investimento_base = float(cfg.get("investimento_eur") or 0.0)
+    batteria_extra_eur = 0.0 if costo_batteria_incluso else max(0.0, costo_batteria_eur)
+    investimento = investimento_base + batteria_extra_eur
     bonus_tesla = float(cfg.get("bonus_tesla_eur") or 0.0)
     detrazione_pct = float(cfg.get("detrazione_pct") if cfg.get("detrazione_pct") is not None else 50.0)
     detrazione_anni = max(1, int(cfg.get("detrazione_anni") or 10))
@@ -1226,6 +1229,18 @@ def compute_dashboard(
     batt_cycles = (pv_batt_out_kwh / batteria_kwh) if (batteria_kwh > 0 and pv_batt_out_kwh > 0) else None
     batt_gain_annuo = max(0.0, pv_batt_gain_eur * annual_factor) if pv_batt_out_kwh > 0 else 0.0
     batt_netto_fiscale = max(0.0, costo_batteria_eur * (1.0 - detrazione_pct / 100.0)) if costo_batteria_eur > 0 else 0.0
+    batt_payback_cassa: float | None = None
+    if costo_batteria_eur > 0 and batt_gain_annuo > 0:
+        batt_det_tot = costo_batteria_eur * (detrazione_pct / 100.0)
+        batt_det_annua = batt_det_tot / detrazione_anni if detrazione_anni > 0 else 0.0
+        b_cum = -costo_batteria_eur
+        for b_yr in range(1, 31):
+            b_prev = b_cum
+            b_gain = batt_gain_annuo + (batt_det_annua if b_yr <= detrazione_anni else 0.0)
+            b_cum += b_gain
+            if b_cum >= 0 and b_gain > 0:
+                batt_payback_cassa = (b_yr - 1) + (abs(b_prev) / b_gain)
+                break
     battery_summary = {
         "has_data": pv_batt_out_kwh > 0 or pv_batt_in_kwh > 0,
         "batt_in_kwh": round(pv_batt_in_kwh, 2),
@@ -1235,9 +1250,11 @@ def compute_dashboard(
         "gain_cumulato_eur": round(pv_batt_gain_eur, 2),
         "gain_annuo_proiettato_eur": round(batt_gain_annuo, 2),
         "costo_batteria_eur": round(costo_batteria_eur, 2),
+        "costo_batteria_incluso": costo_batteria_incluso,
         "costo_netto_fiscale_eur": round(batt_netto_fiscale, 2),
         "payback_lordo_anni": _r(costo_batteria_eur / batt_gain_annuo, 1) if (costo_batteria_eur > 0 and batt_gain_annuo > 0) else None,
         "payback_netto_semplice_anni": _r(batt_netto_fiscale / batt_gain_annuo, 1) if (batt_netto_fiscale > 0 and batt_gain_annuo > 0) else None,
+        "payback_cassa_anni": _r(batt_payback_cassa, 1),
     }
 
     # ARERA F1/F2/F3 summary (PV era)
@@ -1327,6 +1344,9 @@ def compute_dashboard(
             "pv_ha_cost_eur": round(pv_ha_cost_eur, 2),
             "pv_ha_comp_eur": round(pv_ha_comp_eur, 2),
             "payback": {
+                "investimento_base": round(investimento_base, 2),
+                "batteria_extra_eur": round(batteria_extra_eur, 2),
+                "costo_batteria_incluso": costo_batteria_incluso,
                 "investimento_lordo": round(investimento, 2),
                 "bonus_tesla": round(bonus_tesla, 2),
                 "investimento_netto_bonus": round(inv_netto_bonus, 2),

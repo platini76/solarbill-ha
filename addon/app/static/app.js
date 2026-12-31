@@ -445,7 +445,7 @@
               <div class="progress-fill" style="width:${pctNet.toFixed(1)}%"></div>
             </div>
             <div class="formula-chips">
-              <span class="f-chip">Fattura <b>${fmtEur(pb.investimento_lordo, 0)}</b></span>
+              ${pb.batteria_extra_eur > 0 ? `<span class="f-chip">Fattura FV <b>${fmtEur(pb.investimento_base, 0)}</b></span><span class="f-chip accent-primary">Batteria <b>+${fmtEur(pb.batteria_extra_eur, 0)}</b></span>` : `<span class="f-chip">Fattura <b>${fmtEur(pb.investimento_lordo, 0)}</b></span>`}
               ${pb.bonus_tesla > 0 ? `<span class="f-chip accent-primary">${esc(bonus)} <b>−${fmtEur(pb.bonus_tesla, 0)}</b></span>` : ""}
               <span class="f-chip accent-primary">Detr. ${fmtNum(pb.detrazione_pct, 0)}% <b>−${fmtEur(pb.detrazione_totale, 0)}</b></span>
               <span class="f-chip accent-green">Costo netto <b>${fmtEur(pb.investimento_netto_fiscale, 0)}</b></span>
@@ -599,8 +599,8 @@
           ${batt.costo_batteria_eur > 0 ? `
           <div class="hero-stat">
             <div class="hero-stat-label">Payback solo batteria</div>
-            <div class="hero-stat-value kpi-amber">${batt.payback_netto_semplice_anni !== null ? `${fmtNum(batt.payback_netto_semplice_anni, 1)} anni` : "—"}</div>
-            <div class="hero-stat-sub">Netto ${fmtEur(batt.costo_netto_fiscale_eur, 0)} · Lordo ${batt.payback_lordo_anni !== null ? `${fmtNum(batt.payback_lordo_anni, 1)}a` : "—"}</div>
+            <div class="hero-stat-value kpi-amber">${(batt.payback_cassa_anni ?? batt.payback_netto_semplice_anni) !== null ? `${fmtNum(batt.payback_cassa_anni ?? batt.payback_netto_semplice_anni, 1)} anni` : "—"}</div>
+            <div class="hero-stat-sub">Cassa IRPEF ${pb.detrazione_anni}a · Netto ${batt.payback_netto_semplice_anni !== null ? `${fmtNum(batt.payback_netto_semplice_anni, 1)}a` : "—"} · Lordo ${batt.payback_lordo_anni !== null ? `${fmtNum(batt.payback_lordo_anni, 1)}a` : "—"} (${batt.costo_batteria_incluso === false ? "aggiunta al totale" : "già nel totale"})</div>
           </div>` : `
           <div class="hero-stat">
             <div class="hero-stat-label">Payback solo batteria</div>
@@ -1174,6 +1174,12 @@
             <label>Potenza inverter (kW)<input type="number" step="0.1" id="pc-inv-kw" value="${cfg.potenza_inverter_kw || ""}" placeholder="es. 6.0" /></label>
             <label>Accumulo (kWh)<input type="number" step="0.1" id="pc-bat-kwh" value="${cfg.batteria_kwh || ""}" placeholder="es. 10.0" /></label>
             <label>Costo batteria (€, opz. ROI)<input type="number" step="50" id="pc-batt-cost" value="${cfg.costo_batteria_eur || ""}" placeholder="es. 4500" /></label>
+            <label>Imputazione costo batteria
+              <select id="pc-batt-incl">
+                <option value="1" ${cfg.costo_batteria_incluso !== false ? "selected" : ""}>Già incluso nell'investimento lordo (chiavi in mano)</option>
+                <option value="0" ${cfg.costo_batteria_incluso === false ? "selected" : ""}>Acquisto separato (somma all'investimento lordo)</option>
+              </select>
+            </label>
             <label>Descrizione inverter / accumulo<input type="text" id="pc-inv-desc" value="${esc(cfg.modello_inverter)}" placeholder="es. Inverter ibrido + batteria" /></label>
           </div>
 
@@ -1470,6 +1476,7 @@
             potenza_inverter_kw: document.getElementById("pc-inv-kw").value,
             batteria_kwh: document.getElementById("pc-bat-kwh").value,
             costo_batteria_eur: document.getElementById("pc-batt-cost").value,
+            costo_batteria_incluso: document.getElementById("pc-batt-incl").value !== "0",
             modello_inverter: document.getElementById("pc-inv-desc").value,
             fornitore_nome: document.getElementById("pc-forn").value,
             distributore_nome: document.getElementById("pc-dist").value,
