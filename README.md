@@ -4,14 +4,14 @@
 
 # SolarBill
 
-**App (Add-on) isolata per Home Assistant OS dedicata al bilancio economico del fotovoltaico in Italia**
+**App isolata per Home Assistant OS dedicata al bilancio economico del fotovoltaico in Italia**
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.12-f59e0b?style=for-the-badge)
-[![Build Add-on](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.13-f59e0b?style=for-the-badge)
+[![Build App](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
-![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20Add--on-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20App-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
 
 <br/>
 
@@ -21,7 +21,9 @@ Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quart
 
 <br/>
 
-[![Aggiungi repository in Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fplatini76%2Fsolarbill-ha-addon)
+[![Aggiungi repository App in Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fplatini76%2Fsolarbill-ha-addon)
+
+<sub>Clicca il pulsante **My Home Assistant** (EZ-Button) per aprire direttamente lo **Store → Aggiungi repository** nella tua istanza di Home Assistant.</sub>
 
 </div>
 
@@ -38,7 +40,8 @@ Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quart
 - **Ripartizione fasce ARERA `F1 / F2 / F3`:** barre percentuali di prelievo e immissione dai quartorari con indicazione su tariffa monoraria vs bioraria/trioraria.
 - **Backup JSON 1-clic & Stampa/PDF:** scarica/ripristina l'intero archivio locale di SolarBill e genera un report stampabile/PDF pulito con un clic.
 - **Bacheca «Grazie agli Sponsor»:** riconosce pubblicamente gli sponsor GitHub (sincronizzati tramite GitHub Action opzionale in `sponsors.json`) e supporter Buy Me a Coffee.
-- **Payback completo e simulatore interattivo:** calcola il rientro di cassa con **rate di detrazione fiscale** applicate al totale lordo della fattura, eventuale contributo/bonus diretto, curva cumulativa a 15 anni e confronto anno su anno.
+- **Storico reale congelato & Payback a 2 fasi (impianto e batteria):** ogni mese passato resta calcolato con i prezzi reali di quel mese (bollette, GSE e storico HA) e non viene mai riscritto. La curva di rientro a 15 anni separa lo **storico reale fino ad oggi** dalla **proiezione futura sul solo capitale residuo** (calcolata sul ritmo degli ultimi 12 mesi); una volta raggiunto il pareggio, il rientro resta definitivamente bloccato (`✓ Già ammortizzato`).
+- **Payback completo e simulatore What-If futuro:** calcola il rientro di cassa con **rate di detrazione fiscale** applicate al totale lordo della fattura, eventuale contributo/bonus diretto, curva cumulativa a 15 anni, confronto anno su anno e campi opzionali di **scenario prezzi futuri** validi solo da oggi in avanti.
 - **Scadenzario dinamico GSE RID:** apprende automaticamente dalle date reali dei tuoi file `DETTAGLIO_MISURE` e `PAGEXP` la finestra di acquisizione misura (`M+1`), fatturazione stimata (`~25 M+1`) e bonifico/valuta (`M+2`), segnalando ritardi e mesi in attesa con **kWh stimati**.
 - **Diagnostica automatica in tempo reale:** verifica scarti tra distributore, meter principale e inverter, variazioni improvvise sull'ultimo mese, coerenza kWh bolletta vs distributore (segnalando consumi stimati o conguagli), misure GSE vs distributore e buchi giornalieri di acquisizione HA.
 - **Dati mancanti raggruppati per fonte:** riquadri compatti cliccabili divisi per **GSE RID**, **Fornitore** e **Distributore**, con accesso rapido all'upload preimpostato.
@@ -80,7 +83,7 @@ Form completo per anagrafica, potenze, etichette personalizzate, selezione dei *
 
 ### Passo 1 — Aggiungere il repository in Home Assistant OS
 Clicca il pulsante **Aggiungi repository** qui sopra, oppure manualmente:
-1. Apri **Impostazioni → App (Componenti aggiuntivi) → Store**.
+1. Apri **Impostazioni → App → Store**.
 2. Menu **⋮** in alto a destra → **Repository**.
 3. Aggiungi l'URL:
    ```text
@@ -117,26 +120,27 @@ Vai nella scheda **Carica File** (il rilevamento formato è automatico):
 
 > **Zero duplicati:** ricaricare un CSV di mese completo sopra un parziale aggiorna i giorni sovrapposti e aggiunge quelli nuovi senza mai sommarli due volte.
 
-### Passo 5 — Impostare i parametri economici
+### Passo 5 — Impostare i parametri economici (e scenario futuro opzionale)
 Nella scheda **Panoramica & Payback** scorri fino al **Simulatore parametri economici** e imposta:
 - **Investimento lordo (€)** della fattura
 - **Bonus / Contributo diretto (€)** detratto dalla spesa viva
 - **Detrazione fiscale (%)** e **Anni detrazione** (calcolata sul totale lordo della fattura e spalmata per anno sulla curva di cassa a 15 anni)
-- **Valore autoconsumo (€/kWh)**, **Stima GSE mancanti (€/kWh)** e **Costo annuale GSE (€)**
+- **Costo annuale GSE (€)**
+- *(Opzionale)* **Scenario prezzi futuri (What-If · solo da oggi in avanti)**: **Autoconsumo futuro (€/kWh)** e **Vendita GSE futura (€/kWh)** per simulare prezzi diversi **solo** sul capitale residuo futuro, senza mai toccare i mesi passati già calcolati ai prezzi reali. I prezzi manuali di fallback restano disponibili in *Opzioni avanzate* (usati solo se mancano bollette e sensori HA).
 
-Premi **Ricalcola** per salvare e aggiornare curva, KPI e tempi di rientro.
+Premi **Salva e aggiorna** per aggiornare curva, KPI e tempi di rientro.
 
 ---
 
 ## 🔒 Privacy, sicurezza ed esportazione
 
-- Tutti i dati caricati e le impostazioni restano esclusivamente in **`/data/fotovoltaico_confronto.json`** dentro il container isolato di SolarBill (incluso nei backup automatici degli add-on di Home Assistant).
+- Tutti i dati caricati e le impostazioni restano esclusivamente in **`/data/fotovoltaico_confronto.json`** dentro il container isolato di SolarBill (incluso nei backup automatici delle App di Home Assistant).
 - Il repository non contiene alcun dato reale: `.gitignore` e `.dockerignore` escludono automaticamente `*.json`, `*.csv`, `*.pdf`, `*.xlsx` e `*.numbers`.
 - Il pulsante **Esporta CSV** in alto genera un file compatibile con **Numbers ed Excel** (separatore `;`, virgola decimale, protezione anti formula-injection).
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.12`)
+## 🧪 Stato della beta (`v2.0.0-beta.13`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.
