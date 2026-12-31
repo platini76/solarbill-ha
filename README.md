@@ -8,7 +8,7 @@
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.10-f59e0b?style=for-the-badge)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.11-f59e0b?style=for-the-badge)
 [![Build Add-on](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml/badge.svg)](https://github.com/platini76/solarbill-ha-addon/actions/workflows/build.yml)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20Add--on-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
@@ -136,7 +136,7 @@ Premi **Ricalcola** per salvare e aggiornare curva, KPI e tempi di rientro.
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.10`)
+## 🧪 Stato della beta (`v2.0.0-beta.11`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.

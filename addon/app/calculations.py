@@ -630,22 +630,28 @@ def compute_dashboard(
             if 0.02 <= cpu <= 0.60:
                 monthly_ha_comp_unit[ym_m] = cpu
 
+    def _median(vals: list[float]) -> float:
+        s = sorted(vals)
+        n = len(s)
+        m = n // 2
+        return s[m] if n % 2 == 1 else (s[m - 1] + s[m]) / 2.0
+
     # Auto-calibrate spreads & ratios from the user's OWN real historical months
     ac_spread_samples: list[float] = []
     for ym_m, (b_px, _b_src) in monthly_bill_price.items():
         base_pun = monthly_ha_pun.get(ym_m) or monthly_ha_cost_unit.get(ym_m)
         if base_pun is not None and b_px > base_pun:
             ac_spread_samples.append(b_px - base_pun)
-    ac_spread_eur_kwh: float | None = None
-    if ac_spread_samples:
-        ac_spread_samples.sort()
-        mid = len(ac_spread_samples) // 2
-        med = (ac_spread_samples[mid] if len(ac_spread_samples) % 2 == 1
-               else (ac_spread_samples[mid - 1] + ac_spread_samples[mid]) / 2.0)
-        ac_spread_eur_kwh = max(0.04, min(0.30, med))
+    ac_spread_eur_kwh: float | None = (
+        max(0.04, min(0.30, _median(ac_spread_samples)))
+        if ac_spread_samples
+        else None
+    )
 
-    gse_comp_ratios: list[float] = []
-    gse_pzo_ratios: list[float] = []
+    gse_comp_ratios_full: list[float] = []
+    gse_comp_ratios_all: list[float] = []
+    gse_pzo_ratios_full: list[float] = []
+    gse_pzo_ratios_all: list[float] = []
     gse_paid_prices: list[tuple[str, float]] = []
     for ym_m in months_list:
         if ym_m < activation_ym:
@@ -662,19 +668,28 @@ def compute_dashboard(
             continue
         g_px = float(g_raw) / float(gn)
         gse_paid_prices.append((ym_m, g_px))
+        is_full_m = ym_m != activation_ym
         if ym_m in monthly_ha_comp_unit and monthly_ha_comp_unit[ym_m] > 0:
-            gse_comp_ratios.append(g_px / monthly_ha_comp_unit[ym_m])
+            r_c = g_px / monthly_ha_comp_unit[ym_m]
+            gse_comp_ratios_all.append(r_c)
+            if is_full_m:
+                gse_comp_ratios_full.append(r_c)
         if ym_m in monthly_ha_pzo and monthly_ha_pzo[ym_m] > 0:
-            gse_pzo_ratios.append(g_px / monthly_ha_pzo[ym_m])
+            r_p = g_px / monthly_ha_pzo[ym_m]
+            gse_pzo_ratios_all.append(r_p)
+            if is_full_m:
+                gse_pzo_ratios_full.append(r_p)
 
+    comp_pool = gse_comp_ratios_full or gse_comp_ratios_all
+    pzo_pool = gse_pzo_ratios_full or gse_pzo_ratios_all
     gse_comp_ratio = (
-        max(0.95, min(1.12, sum(gse_comp_ratios) / len(gse_comp_ratios)))
-        if gse_comp_ratios
+        max(0.95, min(1.12, _median(comp_pool)))
+        if comp_pool
         else 1.052
     )
     gse_pzo_ratio = (
-        max(0.90, min(1.15, sum(gse_pzo_ratios) / len(gse_pzo_ratios)))
-        if gse_pzo_ratios
+        max(0.90, min(1.15, _median(pzo_pool)))
+        if pzo_pool
         else 1.052
     )
 
