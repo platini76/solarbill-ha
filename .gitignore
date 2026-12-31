@@ -1,0 +1,18 @@
+# Dati personali e file esportati (mai committare)
+seed_data.json
+seed_*.json
+*.json
+*.csv
+*.pdf
+*.PDF
+*.xlsx
+*.xls
+*.numbers
+
+# Artefatti Python / sistema / archivi
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+*.log
+*.tar.gz

@@ -1,0 +1,20 @@
+name: "SolarBill"
+slug: "fotovoltaico_confronto"
+version: "2.0.0-beta.3"
+description: "SolarBill — Bilancio fotovoltaico: confronto Bollette, Distributore, GSE RID e Home Assistant"
+url: "https://github.com/platini76/solarbill-ha-addon"
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+ingress_stream: true
+panel_icon: "mdi:solar-power-variant"
+panel_title: "SolarBill"
+panel_admin: false
+homeassistant_api: true
+options: {}
+schema: {}

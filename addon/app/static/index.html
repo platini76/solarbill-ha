@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolarBill — Bilancio Fotovoltaico</title>
+  <link rel="stylesheet" href="./static/styles.css?v=2.0.0-beta.3" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4.2" fill="currentColor" fill-opacity="0.22"></circle>
+            <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"></path>
+          </svg>
+        </div>
+        <div>
+          <h1>SolarBill</h1>
+          <div class="subtitle" id="header-subtitle">Bilancio fotovoltaico e confronto bollette</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="ha-badge" class="badge badge-warn hidden" title="Stato connessione sola lettura verso Home Assistant">HA offline</span>
+        <button id="btn-export" class="btn btn-secondary" title="Esporta CSV compatibile con Numbers ed Excel">Esporta CSV</button>
+        <button id="btn-theme" class="btn btn-icon" title="Cambia tema chiaro/scuro">◐</button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="overview">Panoramica &amp; Payback</button>
+      <button class="tab" data-tab="monthly">Tabella Mensile</button>
+      <button class="tab" data-tab="diff" id="tab-diff-btn">Scostamenti vs HA</button>
+      <button class="tab" data-tab="upload">Carica File</button>
+      <button class="tab" data-tab="plant">Impostazioni &amp; Impianto</button>
+    </nav>
+
+    <main id="content" class="container">
+      <div class="loading">Caricamento dati in corso…</div>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-support">
+        <a id="btn-gh-sponsor" class="support-btn support-btn-gh" href="https://github.com/sponsors/platini76" target="_blank" rel="noopener noreferrer" title="Supporta lo sviluppo su GitHub Sponsors">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+            <path d="M4.25 2.5c-1.336 0-2.75 1.164-2.75 3 0 2.15 1.58 4.144 3.365 5.682A20.565 20.565 0 008 13.393a20.561 20.561 0 003.135-2.211C12.92 9.644 14.5 7.65 14.5 5.5c0-1.836-1.414-3-2.75-3-1.373 0-2.609.986-3.029 2.456a.75.75 0 01-1.442 0C6.859 3.486 5.623 2.5 4.25 2.5z"></path>
+          </svg>
+          <span>GitHub Sponsors</span>
+          <span id="gh-sponsor-count" class="support-count">0</span>
+        </a>
+        <a id="btn-bmc-support" class="support-btn support-btn-bmc" href="https://buymeacoffee.com/platini76" target="_blank" rel="noopener noreferrer" title="Offri un caffè su Buy Me a Coffee">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 8h1a4 4 0 0 1 0 8h-1"></path>
+            <path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"></path>
+            <path d="M6 2v3M10 2v3M14 2v3"></path>
+          </svg>
+          <span>Buy Me a Coffee</span>
+        </a>
+      </div>
+      <div class="footer-note">
+        SolarBill v2.0.0-beta.3 · Modulo isolato (solo lettura su Home Assistant). Tutti i dati restano nel file locale dedicato dell'App.
+      </div>
+    </footer>
+  </div>
+
+  <!-- Modale modifica mensile -->
+  <div id="month-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="1"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Modifica mese</h2>
+        <button class="btn btn-icon" data-close-modal="1">✕</button>
+      </div>
+      <form id="month-form">
+        <input type="hidden" id="mf-month" />
+        <div class="form-section-title" id="modal-fornitore-title">Bolletta Fornitore</div>
+        <div class="form-grid">
+          <label>Importo Bolletta totale (€)
+            <input type="number" step="0.01" id="mf-uno-eur" placeholder="es. 93.00" />
+          </label>
+          <label>di cui Canone RAI (€)
+            <input type="number" step="0.01" id="mf-uno-rai" placeholder="0.00" />
+          </label>
+          <label>kWh Fatturati (mese)
+            <input type="number" step="0.01" id="mf-uno-kwh" placeholder="es. 39.00" />
+          </label>
+          <label>Periodo (es. Feb - Mar 2026)
+            <input type="text" id="mf-uno-periodo" placeholder="Opzionale" />
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="mf-uno-bim" />
+            <span>Bolletta bimestrale (copre anche il mese precedente)</span>
+          </label>
+          <label>Quota fissa (€)
+            <input type="number" step="0.01" id="mf-uno-qf" placeholder="Opzionale" />
+          </label>
+          <label>Quota consumi (€)
+            <input type="number" step="0.01" id="mf-uno-qc" placeholder="Opzionale" />
+          </label>
+        </div>
+
+        <div class="form-section-title">GSE / Ritiro Dedicato &amp; CER</div>
+        <div class="form-grid">
+          <label>Pagamento GSE RID (€)
+            <input type="number" step="0.01" id="mf-gse-eur" placeholder="es. 138.52" />
+          </label>
+          <label>Costo annuale GSE (€)
+            <input type="number" step="0.01" id="mf-gse-costo" placeholder="es. 8.54" />
+          </label>
+          <label id="mf-gse-netta-lbl">Energia Netta GSE (kWh)
+            <input type="number" step="0.001" id="mf-gse-netta" placeholder="Vuoto = usa Distributore" />
+          </label>
+          <label>Energia Lorda GSE (kWh)
+            <input type="number" step="0.001" id="mf-gse-lorda" placeholder="Vuoto = +5,2%" />
+          </label>
+          <label>Incentivo CER (€)
+            <input type="number" step="0.01" id="mf-cer-eur" placeholder="Opzionale" />
+          </label>
+          <label>Note
+            <input type="text" id="mf-note" placeholder="Annotazione libera" />
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-close-modal="1">Annulla</button>
+          <button type="submit" class="btn btn-primary">Salva mese</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./static/app.js?v=2.0.0-beta.3"></script>
+</body>
+</html>
