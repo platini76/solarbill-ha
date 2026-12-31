@@ -370,6 +370,10 @@
     const gseLbl = regGse === "SSP" ? "GSE SSP" : (regGse === "CER" ? "GSE RID + CER" : "GSE RID");
     const batt = s.battery || {};
     const useRealAc = !!cfg.usa_prezzo_reale_bolletta;
+    const cer = s.cer_carbonzero || {};
+    const cerDismissed = (() => {
+      try { return localStorage.getItem("solarbill_cer_banner_dismissed") === "1"; } catch (_) { return false; }
+    })();
 
     const setupHtml = s.needs_setup ? `
       <section class="setup-banner">
@@ -575,6 +579,31 @@
             <div class="hero-stat-value dim">—</div>
             <div class="hero-stat-sub">Inserisci il costo in Impostazioni</div>
           </div>`}
+        </div>
+      </div>` : ""}
+
+      ${(cer.status === "eligible" && !cerDismissed) ? `
+      <div class="cer-promo-card">
+        <div class="cer-promo-head">
+          <div>
+            <span class="badge badge-ok" style="margin-bottom:6px;display:inline-flex">Requisiti produttore soddisfatti</span>
+            <h3 class="cer-promo-title">🌱 Il tuo impianto ha i requisiti per aderire a CER Carbon Zero</h3>
+          </div>
+          <button type="button" class="btn btn-icon cer-dismiss-btn" id="btn-dismiss-cer" title="Nascondi questo avviso">✕</button>
+        </div>
+        <div class="cer-checks">
+          ${(cer.checks || []).map((c) => `
+            <span class="cer-check-pill ${c.ok === true ? "ok" : (c.ok === false ? "fail" : "pending")}">
+              ${c.ok === true ? "✓" : (c.ok === false ? "✕" : "•")} ${esc(c.label)}
+            </span>`).join("")}
+          <span class="cer-check-pill area">${cer.priority_area ? "★ Area prioritaria Nord-Ovest" : "Tutta Italia · cabina primaria su richiesta"}</span>
+        </div>
+        <p class="cer-promo-text">
+          ${cer.imm_kwh > 0 ? `Immetti già <b>${fmtNum(cer.imm_kwh, 0)} kWh</b> in rete: ` : ""}puoi sommare l'incentivo CER al tuo Ritiro Dedicato GSE senza cambiare fornitore né investire nulla. Adesione gratuita fino al <b>${esc(cer.free_until || "31/12/2026")}</b> (dal 2027 quota trattenuta solo dagli incentivi maturati).
+        </p>
+        <div class="cer-promo-actions">
+          <a class="btn cer-cta-btn" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Scopri come aderire a CER Carbon Zero →</a>
+          <span class="cer-promo-note">Soggetto a verifica della cabina primaria tramite codice POD.</span>
         </div>
       </div>` : ""}
 
@@ -1083,6 +1112,42 @@
         </form>
       </div>
 
+      ${(() => {
+        const cer = state.data.summary?.cer_carbonzero || {};
+        const cerDismissed = (() => {
+          try { return localStorage.getItem("solarbill_cer_banner_dismissed") === "1"; } catch (_) { return false; }
+        })();
+        const statusBadge = cer.status === "eligible"
+          ? `<span class="badge badge-ok">Idoneo come produttore</span>`
+          : (cer.status === "already_cer"
+            ? `<span class="badge badge-ok">Già in CER</span>`
+            : (cer.status === "not_eligible_producer"
+              ? `<span class="badge badge-warn">Non idoneo come produttore</span>`
+              : `<span class="badge badge-muted">Dati incompleti</span>`));
+        return `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">🌱 Verifica requisiti CER Carbon Zero</h3>
+            <div class="card-sub">Controllo automatico su regime GSE, data attivazione (&gt; 08/08/2025), detrazione (&lt; 110%) e potenza (≤ 1 MW)</div>
+          </div>
+          ${statusBadge}
+        </div>
+        <div class="cer-checks">
+          ${(cer.checks || []).map((c) => `
+            <span class="cer-check-pill ${c.ok === true ? "ok" : (c.ok === false ? "fail" : "pending")}">
+              ${c.ok === true ? "✓" : (c.ok === false ? "✕" : "•")} ${esc(c.label)}
+            </span>`).join("")}
+          <span class="cer-check-pill area">${esc(cer.area_label || "Tutta Italia · cabina primaria su richiesta")}</span>
+        </div>
+        ${cer.status === "not_eligible_producer" ? `<p class="cer-promo-text" style="margin-top:10px">Anche se l'impianto non è incentivabile come produttore, puoi comunque aderire come semplice <b>Consumatore</b>.</p>` : ""}
+        <div class="cer-promo-actions" style="margin-top:12px">
+          <a class="btn btn-secondary btn-sm" href="${esc(cer.url || "https://carbonzero.odoo.com/aderire")}" target="_blank" rel="noopener noreferrer">Vai a CER Carbon Zero ↗</a>
+          ${(cer.status === "eligible" && cerDismissed) ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-restore-cer">Mostra di nuovo in Panoramica</button>` : ""}
+        </div>
+      </div>`;
+      })()}
+
       <div class="card">
         <div class="card-header">
           <div>
@@ -1338,6 +1403,23 @@
     const btnRelEnt = document.getElementById("btn-reload-entities");
     if (btnRelEnt) {
       btnRelEnt.addEventListener("click", () => loadHaEntities(true));
+    }
+
+    const btnDismissCer = document.getElementById("btn-dismiss-cer");
+    if (btnDismissCer) {
+      btnDismissCer.addEventListener("click", () => {
+        try { localStorage.setItem("solarbill_cer_banner_dismissed", "1"); } catch (_) {}
+        render();
+      });
+    }
+
+    const btnRestoreCer = document.getElementById("btn-restore-cer");
+    if (btnRestoreCer) {
+      btnRestoreCer.addEventListener("click", () => {
+        try { localStorage.removeItem("solarbill_cer_banner_dismissed"); } catch (_) {}
+        render();
+        showToast("Avviso CER Carbon Zero ripristinato in Panoramica");
+      });
     }
 
     const btnBak = document.getElementById("btn-backup-json");

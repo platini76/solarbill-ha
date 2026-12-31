@@ -2,11 +2,128 @@
 from __future__ import annotations
 
 import calendar
+import re
 from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
 ROME_TZ = ZoneInfo("Europe/Rome")
+
+CER_CARBONZERO_URL = "https://carbonzero.odoo.com/aderire"
+CER_CARBONZERO_FOUNDATION_DATE = "2025-08-08"
+_CER_NW_REGEX = re.compile(
+    r"\b("
+    r"piemonte|valle\s+d['’]aosta|liguria|lombardia|"
+    r"torino|vercelli|novara|cuneo|asti|alessandria|biella|verbania|"
+    r"aosta|genova|imperia|savona|la\s+spezia|spezia|"
+    r"milano|bergamo|brescia|como|cremona|lecco|lodi|mantova|monza|pavia|sondrio|varese|"
+    r"TO|VC|NO|CN|AT|AL|BI|VB|AO|GE|IM|SP|SV|MI|BG|BS|CO|CR|LC|LO|MN|MB|PV|SO|VA"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _evaluate_cer_carbonzero(
+    cfg: dict[str, Any],
+    *,
+    regime_gse: str,
+    needs_setup: bool,
+    imm_kwh: float,
+) -> dict[str, Any]:
+    already_in_cer = bool(cfg.get("includi_cer", False)) or regime_gse == "CER"
+    regime_ok = True if already_in_cer else (regime_gse == "RID")
+
+    act = (cfg.get("data_attivazione") or "").strip()
+    if len(act) >= 10:
+        data_ok: bool | None = act[:10] > CER_CARBONZERO_FOUNDATION_DATE
+    else:
+        data_ok = None
+
+    det_pct = float(cfg.get("detrazione_pct") or 0.0)
+    superbonus_ok = det_pct < 110.0
+
+    p_max = max(float(cfg.get("potenza_kwp") or 0.0), float(cfg.get("potenza_inverter_kw") or 0.0))
+    potenza_ok: bool | None = (p_max <= 1000.0) if p_max > 0 else None
+
+    indirizzo = (cfg.get("indirizzo") or "").strip()
+    priority_area = bool(indirizzo and _CER_NW_REGEX.search(indirizzo))
+    area_label = (
+        "Area prioritaria Nord-Ovest (Piemonte, VdA, Liguria, Lombardia)"
+        if priority_area
+        else "Tutta Italia · cabina primaria attivabile su richiesta"
+    )
+
+    if already_in_cer:
+        status = "already_cer"
+    elif (regime_ok is False) or (data_ok is False) or (superbonus_ok is False) or (potenza_ok is False):
+        status = "not_eligible_producer"
+    elif (not needs_setup) and (regime_ok is True) and (data_ok is True) and (superbonus_ok is True):
+        status = "eligible"
+    else:
+        status = "partial"
+
+    checks = [
+        {
+            "key": "regime",
+            "ok": regime_ok,
+            "label": (
+                "Già in regime CER"
+                if already_in_cer
+                else (
+                    "Regime Ritiro Dedicato (RID)"
+                    if regime_ok
+                    else "Regime SSP (richiede passaggio a RID)"
+                )
+            ),
+        },
+        {
+            "key": "data",
+            "ok": data_ok,
+            "label": (
+                "Attivato dopo l'08/08/2025"
+                if data_ok is True
+                else (
+                    "Connesso entro l'08/08/2025 (non incentivabile come produttore)"
+                    if data_ok is False
+                    else "Data attivazione da inserire (> 08/08/2025)"
+                )
+            ),
+        },
+        {
+            "key": "superbonus",
+            "ok": superbonus_ok,
+            "label": (
+                "No Superbonus 110%"
+                if superbonus_ok
+                else "Superbonus 110% (non incentivabile CER)"
+            ),
+        },
+        {
+            "key": "potenza",
+            "ok": potenza_ok,
+            "label": (
+                "Potenza ≤ 1 MW"
+                if potenza_ok is True
+                else (
+                    "Potenza > 1 MW (limite GSE)"
+                    if potenza_ok is False
+                    else "Potenza da inserire (≤ 1 MW)"
+                )
+            ),
+        },
+    ]
+
+    return {
+        "status": status,
+        "eligible_producer": status == "eligible",
+        "already_in_cer": already_in_cer,
+        "checks": checks,
+        "priority_area": priority_area,
+        "area_label": area_label,
+        "imm_kwh": round(float(imm_kwh or 0.0), 0),
+        "free_until": "31/12/2026",
+        "url": CER_CARBONZERO_URL,
+    }
 
 
 def _r(val: float | None, ndigits: int = 2) -> float | None:
@@ -1148,6 +1265,14 @@ def compute_dashboard(
         "hint": fasce_hint,
     }
 
+    cer_imm = pv_asm_imm if pv_asm_imm > 0 else max(pv_shelly_imm_m, pv_tesla_imm_m)
+    cer_carbonzero = _evaluate_cer_carbonzero(
+        cfg,
+        regime_gse=regime_gse,
+        needs_setup=needs_setup,
+        imm_kwh=cer_imm,
+    )
+
     return {
         "generated_at": datetime.now(ROME_TZ).isoformat(timespec="seconds"),
         "config": cfg,
@@ -1157,6 +1282,7 @@ def compute_dashboard(
             "ha_configured": ha_configured,
             "regime_gse": regime_gse,
             "usa_prezzo_reale_bolletta": usa_prezzo_reale,
+            "cer_carbonzero": cer_carbonzero,
             "battery": battery_summary,
             "fasce_arera": fasce_summary,
             "available_years": available_years,

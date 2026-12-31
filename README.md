@@ -6,7 +6,7 @@
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.4-f59e0b?style=for-the-badge)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.5-f59e0b?style=for-the-badge)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20Add--on-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
 
@@ -133,7 +133,7 @@ Premi **Ricalcola** per salvare e aggiornare curva, KPI e tempi di rientro.
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.4`)
+## 🧪 Stato della beta (`v2.0.0-beta.5`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.
@@ -145,9 +145,9 @@ Segnalazioni, bug e miglioramenti sono benvenuti nella sezione **Issues**!
 
 ## 🌱 Comunità Energetica Rinnovabile (CER)
 
-Vuoi aderire a una **Comunità Energetica Rinnovabile (CER)** per valorizzare l'energia solare condivisa? Scopri **CER Carbon Zero**:
+Vuoi aderire a una **Comunità Energetica Rinnovabile (CER)** per valorizzare l'energia solare condivisa? SolarBill include una **verifica automatica dei requisiti** per **CER Carbon Zero** (regime `RID`, attivazione dopo `08/08/2025`, assenza di Superbonus 110%, potenza `≤ 1 MW` e nota sull'area prioritaria Nord-Ovest) direttamente in **Impostazioni** e, se il tuo impianto è idoneo come produttore, con una card dedicata e richiudibile in **Panoramica**:
 
-- **[Iscriviti / scopri CER Carbon Zero](https://carbonzero.musicae.info/)**
+- **[Iscriviti / scopri CER Carbon Zero](https://carbonzero.odoo.com/aderire)**
 
 ---
 
