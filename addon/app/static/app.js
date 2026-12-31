@@ -709,14 +709,22 @@
           </div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             ${updBadge}
+            <button type="button" id="btn-set-dl-baseline" class="btn btn-secondary btn-sm" title="Salva i contatori attuali come zero di partenza per contare solo i nuovi download">Fissa baseline</button>
+            ${(ps.baseline_total || 0) > 0 ? `<button type="button" id="btn-reset-dl-baseline" class="btn btn-secondary btn-sm" title="Azzera baseline locale">Reset</button>` : ""}
             <button type="button" id="btn-refresh-proj-stats" class="btn btn-secondary btn-sm">${state.projectStatsLoading ? "Aggiorno…" : "Aggiorna"}</button>
           </div>
         </div>
         <div class="battery-grid">
           <div class="hero-stat">
-            <div class="hero-stat-label">Download &amp; Update (ghcr.io)</div>
-            <div class="hero-stat-value kpi-primary">${ps.downloads_total != null ? fmtNum(ps.downloads_total, 0) : "—"}</div>
-            <div class="hero-stat-sub">amd64: ${ps.downloads_amd64 != null ? fmtNum(ps.downloads_amd64, 0) : "—"} · aarch64: ${ps.downloads_aarch64 != null ? fmtNum(ps.downloads_aarch64, 0) : "—"}</div>
+            ${(ps.baseline_total || 0) > 0 ? `
+              <div class="hero-stat-label">Nuovi download (dal ${esc(ps.baseline_at || "baseline")})</div>
+              <div class="hero-stat-value kpi-green">+${ps.downloads_net_total != null ? fmtNum(ps.downloads_net_total, 0) : "—"}</div>
+              <div class="hero-stat-sub">amd64: +${ps.downloads_net_amd64 != null ? fmtNum(ps.downloads_net_amd64, 0) : "—"} · aarch64: +${ps.downloads_net_aarch64 != null ? fmtNum(ps.downloads_net_aarch64, 0) : "—"} · Tot GHCR: ${ps.downloads_total != null ? fmtNum(ps.downloads_total, 0) : "—"}</div>
+            ` : `
+              <div class="hero-stat-label">Download &amp; Update (ghcr.io)</div>
+              <div class="hero-stat-value kpi-primary">${ps.downloads_total != null ? fmtNum(ps.downloads_total, 0) : "—"}</div>
+              <div class="hero-stat-sub">amd64: ${ps.downloads_amd64 != null ? fmtNum(ps.downloads_amd64, 0) : "—"} · aarch64: ${ps.downloads_aarch64 != null ? fmtNum(ps.downloads_aarch64, 0) : "—"}</div>
+            `}
           </div>
           <div class="hero-stat">
             <div class="hero-stat-label">Versione installata</div>
@@ -1540,6 +1548,47 @@
     const btnRefreshProj = document.getElementById("btn-refresh-proj-stats");
     if (btnRefreshProj) {
       btnRefreshProj.addEventListener("click", () => loadProjectStats(true));
+    }
+
+    const btnSetBase = document.getElementById("btn-set-dl-baseline");
+    if (btnSetBase) {
+      btnSetBase.addEventListener("click", async () => {
+        const ps = state.projectStats || {};
+        if (ps.downloads_amd64 == null && ps.downloads_aarch64 == null) {
+          showToast("Attendi il caricamento dei contatori prima di fissare la baseline", "err");
+          return;
+        }
+        try {
+          const res = await apiPostJson("./api/config", {
+            maintainer_dl_baseline_amd64: ps.downloads_amd64 ?? 0,
+            maintainer_dl_baseline_aarch64: ps.downloads_aarch64 ?? 0,
+            maintainer_dl_baseline_at: new Date().toLocaleDateString("it-IT"),
+          });
+          state.data = res.dashboard;
+          await loadProjectStats(false);
+          showToast("Baseline fissata — da ora conti solo i nuovi download!");
+        } catch (err) {
+          showToast(`Errore: ${err.message}`, "err");
+        }
+      });
+    }
+
+    const btnResetBase = document.getElementById("btn-reset-dl-baseline");
+    if (btnResetBase) {
+      btnResetBase.addEventListener("click", async () => {
+        try {
+          const res = await apiPostJson("./api/config", {
+            maintainer_dl_baseline_amd64: 0,
+            maintainer_dl_baseline_aarch64: 0,
+            maintainer_dl_baseline_at: "",
+          });
+          state.data = res.dashboard;
+          await loadProjectStats(false);
+          showToast("Baseline azzerata");
+        } catch (err) {
+          showToast(`Errore: ${err.message}`, "err");
+        }
+      });
     }
 
     const cbMaint = document.getElementById("pc-maintainer-stats");

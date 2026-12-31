@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8099"))
 store = JsonStore(DATA_PATH)
 ha_client = HAStatsClient()
 
-APP_VERSION = "2.0.0-beta.11"
+APP_VERSION = "2.0.0-beta.12"
 GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha-addon"
 GITHUB_SPONSORS_URL = "https://github.com/sponsors/platini76"
 BMC_URL = "https://buymeacoffee.com/platini76"
@@ -71,14 +71,38 @@ def _extract_ghcr_downloads(html: str) -> int | None:
     return _parse_compact_count(m.group(1)) if m else None
 
 
+def _apply_maintainer_baseline(raw: dict[str, Any], cfg: dict[str, Any]) -> dict[str, Any]:
+    base_amd64 = max(0, int(cfg.get("maintainer_dl_baseline_amd64") or 0))
+    base_aarch64 = max(0, int(cfg.get("maintainer_dl_baseline_aarch64") or 0))
+    base_total = base_amd64 + base_aarch64
+    base_at = str(cfg.get("maintainer_dl_baseline_at") or "").strip()
+    raw_amd64 = raw.get("downloads_amd64")
+    raw_aarch64 = raw.get("downloads_aarch64")
+    net_amd64 = max(0, int(raw_amd64) - base_amd64) if raw_amd64 is not None else None
+    net_aarch64 = max(0, int(raw_aarch64) - base_aarch64) if raw_aarch64 is not None else None
+    net_parts = [x for x in (net_amd64, net_aarch64) if x is not None]
+    net_total = sum(net_parts) if net_parts else None
+    return {
+        **raw,
+        "baseline_amd64": base_amd64,
+        "baseline_aarch64": base_aarch64,
+        "baseline_total": base_total,
+        "baseline_at": base_at,
+        "downloads_net_amd64": net_amd64,
+        "downloads_net_aarch64": net_aarch64,
+        "downloads_net_total": net_total,
+    }
+
+
 async def handle_project_stats(request: web.Request) -> web.Response:
-    if not bool(store.data.get("config", {}).get("mostra_stats_maintainer", False)):
+    cfg = store.data.get("config", {})
+    if not bool(cfg.get("mostra_stats_maintainer", False)):
         return web.json_response({"enabled": False})
 
     now = time.monotonic()
     force = request.query.get("refresh") in ("1", "true", "yes")
     if (not force) and _project_stats_cache["data"] is not None and (now - _project_stats_cache["ts"]) < 900.0:
-        return web.json_response(_project_stats_cache["data"])
+        return web.json_response(_apply_maintainer_baseline(_project_stats_cache["data"], cfg))
 
     dl_amd64: int | None = None
     dl_aarch64: int | None = None
@@ -160,7 +184,7 @@ async def handle_project_stats(request: web.Request) -> web.Response:
     }
     _project_stats_cache["ts"] = now
     _project_stats_cache["data"] = result
-    return web.json_response(result)
+    return web.json_response(_apply_maintainer_baseline(result, cfg))
 
 
 def _labels(cfg: dict[str, Any]) -> tuple[str, str, str, str]:

@@ -60,6 +60,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "costo_batteria_eur": 0.0,
     "costo_batteria_incluso": True,
     "mostra_stats_maintainer": False,
+    "maintainer_dl_baseline_amd64": 0,
+    "maintainer_dl_baseline_aarch64": 0,
+    "maintainer_dl_baseline_at": "",
     "ha_entities": DEFAULT_HA_ENTITIES,
     "panels": [],
 }
@@ -132,6 +135,9 @@ CONFIG_ALLOWED_FIELDS = {
     "costo_batteria_eur": "float",
     "costo_batteria_incluso": "bool",
     "mostra_stats_maintainer": "bool",
+    "maintainer_dl_baseline_amd64": "int",
+    "maintainer_dl_baseline_aarch64": "int",
+    "maintainer_dl_baseline_at": "str",
 }
 
 
