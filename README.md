@@ -6,7 +6,7 @@
 
 Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quartorari del distributore**, le **bollette PDF del fornitore** e gli export ufficiali **GSE Ritiro Dedicato (`RID`)**.
 
-![Version](https://img.shields.io/badge/versione-v2.0.0--beta.3-f59e0b?style=for-the-badge)
+![Version](https://img.shields.io/badge/versione-v2.0.0--beta.4-f59e0b?style=for-the-badge)
 ![License](https://img.shields.io/badge/licenza-MIT-10b981?style=for-the-badge)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-OS%20Add--on-41BDF5?style=for-the-badge&logo=home-assistant&logoColor=white)
 
@@ -29,7 +29,12 @@ Confronta in **sola lettura** le statistiche di Home Assistant con i **CSV quart
 ## ✨ Cosa fa SolarBill
 
 - **Zero impatto su Home Assistant Core:** gira in un container isolato con Ingress nella barra laterale e legge le statistiche a lungo termine tramite WebSocket/API ufficiali in **sola lettura**. Non modifica `home-assistant_v2.db`, `configuration.yaml` né le dashboard.
-- **Recupero reale ben distinto:** separa chiaramente **risparmio da consumi evitati** (autoconsumo valorizzato sia a tariffa configurabile sia al prezzo marginale reale ricavato dalle bollette) e **incasso energia venduta (GSE RID)** con barra di ripartizione percentuale.
+- **Recupero reale ben distinto:** separa chiaramente **risparmio da consumi evitati** (a tariffa fissa oppure, con un clic, al **prezzo marginale reale mese per mese / bimestre** ricavato dalle tue bollette, senza medie multi-mese fuorvianti) e **incasso energia venduta (`GSE RID` / `SSP` / `CER`)** con barra di ripartizione percentuale.
+- **Rendimento & ROI Batteria:** calcola efficienza round-trip reale (`scarica ÷ carica`), cicli equivalenti, valore economico netto cumulato/annuo e payback dedicato della sola batteria (opzionale).
+- **Stima GSE con sensore PUN di HA:** collega un eventuale sensore `PUN` / prezzo zonale (`€/kWh` o `€/MWh`) di Home Assistant per stimare i mesi GSE non ancora liquidati.
+- **Ripartizione fasce ARERA `F1 / F2 / F3`:** barre percentuali di prelievo e immissione dai quartorari con indicazione su tariffa monoraria vs bioraria/trioraria.
+- **Backup JSON 1-clic & Stampa/PDF:** scarica/ripristina l'intero archivio locale di SolarBill e genera un report stampabile/PDF pulito con un clic.
+- **Bacheca «Grazie agli Sponsor»:** riconosce pubblicamente gli sponsor GitHub (sincronizzati tramite GitHub Action opzionale in `sponsors.json`) e supporter Buy Me a Coffee.
 - **Payback completo e simulatore interattivo:** calcola il rientro di cassa con **rate di detrazione fiscale** applicate al totale lordo della fattura, eventuale contributo/bonus diretto, curva cumulativa a 15 anni e confronto anno su anno.
 - **Scadenzario dinamico GSE RID:** apprende automaticamente dalle date reali dei tuoi file `DETTAGLIO_MISURE` e `PAGEXP` la finestra di acquisizione misura (`M+1`), fatturazione stimata (`~25 M+1`) e bonifico/valuta (`M+2`), segnalando ritardi e mesi in attesa con **kWh stimati**.
 - **Diagnostica automatica in tempo reale:** verifica scarti tra distributore, meter principale e inverter, variazioni improvvise sull'ultimo mese, coerenza kWh bolletta vs distributore (segnalando consumi stimati o conguagli), misure GSE vs distributore e buchi giornalieri di acquisizione HA.
@@ -128,13 +133,21 @@ Premi **Ricalcola** per salvare e aggiornare curva, KPI e tempi di rientro.
 
 ---
 
-## 🧪 Stato della beta (`v2.0.0-beta.3`)
+## 🧪 Stato della beta (`v2.0.0-beta.4`)
 
 - Compatibile con **Home Assistant OS** (`amd64` e `aarch64`).
 - Testato su flussi reali italiani con parser ufficiali GSE RID (`DETTAGLIO_MISURE` + `PAGEXP`) e bollette con Scontrino ARERA / Canone RAI / storni.
 - Per fornitori PDF molto particolari che non seguono la nomenclatura standard ARERA, ogni campo mensile resta sempre modificabile manualmente dalla **Tabella Mensile**.
 
 Segnalazioni, bug e miglioramenti sono benvenuti nella sezione **Issues**!
+
+---
+
+## 🌱 Comunità Energetica Rinnovabile (CER)
+
+Vuoi aderire a una **Comunità Energetica Rinnovabile (CER)** per valorizzare l'energia solare condivisa? Scopri **CER Carbon Zero**:
+
+- **[Iscriviti / scopri CER Carbon Zero](https://carbonzero.musicae.info/)**
 
 ---
 

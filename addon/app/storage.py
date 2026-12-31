@@ -21,6 +21,7 @@ HA_ENTITY_KEYS = (
     "tesla_home",
     "tesla_batt_in",
     "tesla_batt_out",
+    "ha_pun_eur_kwh",
 )
 
 DEFAULT_HA_ENTITIES: dict[str, str] = {k: "" for k in HA_ENTITY_KEYS}
@@ -52,6 +53,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "costo_annuale_gse_eur": 8.54,
     "prezzo_gse_stima_eur_kwh": 0.125,
     "includi_cer": False,
+    "regime_gse": "RID",
+    "usa_prezzo_reale_bolletta": False,
+    "costo_batteria_eur": 0.0,
     "ha_entities": DEFAULT_HA_ENTITIES,
     "panels": [],
 }
@@ -118,6 +122,9 @@ CONFIG_ALLOWED_FIELDS = {
     "costo_annuale_gse_eur": "float",
     "prezzo_gse_stima_eur_kwh": "float",
     "includi_cer": "bool",
+    "regime_gse": "str",
+    "usa_prezzo_reale_bolletta": "bool",
+    "costo_batteria_eur": "float",
 }
 
 
@@ -259,8 +266,39 @@ class JsonStore:
             kind = CONFIG_ALLOWED_FIELDS[field]
             val = _coerce(raw_val, kind)
             if val is not None:
+                if field == "regime_gse":
+                    val = val.upper() if val.upper() in ("RID", "SSP", "CER") else "RID"
                 cfg[field] = val
         return cfg
+
+    def replace_all(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Validate and atomically replace store contents from a JSON backup."""
+        if not isinstance(payload, dict):
+            raise ValueError("Backup JSON non valido (atteso oggetto radice)")
+        for req_key in ("config", "asm_daily", "monthly"):
+            if req_key not in payload or not isinstance(payload[req_key], dict):
+                raise ValueError(f"Backup JSON non valido: sezione '{req_key}' mancante o errata")
+        merged = copy.deepcopy(DEFAULT_DATA)
+        cfg_in = payload["config"]
+        ha_ent = copy.deepcopy(DEFAULT_HA_ENTITIES)
+        if isinstance(cfg_in.get("ha_entities"), dict):
+            for k in HA_ENTITY_KEYS:
+                if cfg_in["ha_entities"].get(k) is not None:
+                    ha_ent[k] = str(cfg_in["ha_entities"][k]).strip()
+        merged["config"].update(cfg_in)
+        merged["config"]["ha_entities"] = ha_ent
+        if not isinstance(merged["config"].get("panels"), list):
+            merged["config"]["panels"] = []
+        reg = str(merged["config"].get("regime_gse") or "RID").upper()
+        merged["config"]["regime_gse"] = reg if reg in ("RID", "SSP", "CER") else "RID"
+        merged["asm_daily"] = payload["asm_daily"]
+        merged["monthly"] = payload["monthly"]
+        merged["meter_readings"] = payload["meter_readings"] if isinstance(payload.get("meter_readings"), list) else []
+        merged["uploads_log"] = (payload["uploads_log"] if isinstance(payload.get("uploads_log"), list) else [])[-MAX_UPLOADS_LOG:]
+        self.data = merged
+        self.append_log("Ripristino backup", "backup", f"Ripristinati {len(merged['asm_daily'])}gg e {len(merged['monthly'])} mesi")
+        self.save()
+        return self.data
 
     def add_panel(self, panel: dict[str, Any]) -> list[dict[str, Any]]:
         seriale = str(panel.get("seriale", "") or "").strip()

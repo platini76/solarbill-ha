@@ -24,7 +24,10 @@ STAT_KEYS: tuple[str, ...] = (
     "tesla_home",
     "tesla_batt_in",
     "tesla_batt_out",
+    "ha_pun_eur_kwh",
 )
+
+MEAN_STAT_KEYS: frozenset[str] = frozenset({"ha_pun_eur_kwh"})
 
 CACHE_TTL_SECONDS = 60.0
 
@@ -96,8 +99,13 @@ class HAStatsClient:
             dc = str(attrs.get("device_class") or "").lower()
             unit = str(attrs.get("unit_of_measurement") or "")
             sc = str(attrs.get("state_class") or "").lower()
+            unit_l = unit.lower()
+            is_price = ("/kwh" in unit_l or "/mwh" in unit_l or "pun" in eid.lower()) and (
+                "eur" in unit_l or "€" in unit_l or "pun" in eid.lower()
+            )
             if (
                 dc in ("energy", "monetary")
+                or is_price
                 or unit in ("kWh", "Wh", "MWh", "EUR", "€")
                 or sc == "total_increasing"
             ):
@@ -105,7 +113,7 @@ class HAStatsClient:
                     "entity_id": eid,
                     "name": str(attrs.get("friendly_name") or eid),
                     "unit": unit,
-                    "device_class": dc,
+                    "device_class": "price" if is_price else dc,
                     "state": str(s.get("state") or ""),
                 })
         entities.sort(key=lambda x: (x["device_class"] != "energy", x["entity_id"]))
@@ -161,7 +169,8 @@ class HAStatsClient:
             return self._cache_data, dict(status)
 
         start_iso = f"{eff_year:04d}-01-01T00:00:00+01:00"
-        unique_ids = list(dict.fromkeys(active_map.values()))
+        change_ids = list(dict.fromkeys(v for k, v in active_map.items() if k not in MEAN_STAT_KEYS))
+        mean_ids = list(dict.fromkeys(v for k, v in active_map.items() if k in MEAN_STAT_KEYS))
         timeout = aiohttp.ClientTimeout(total=25)
         try:
             async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -175,32 +184,65 @@ class HAStatsClient:
                     if auth_resp.get("type") != "auth_ok":
                         raise RuntimeError(f"Autenticazione HA WS fallita: {auth_resp.get('message') or auth_resp}")
 
-                    await ws.send_json({
-                        "id": 1,
-                        "type": "recorder/statistics_during_period",
-                        "start_time": start_iso,
-                        "statistic_ids": unique_ids,
-                        "period": "day",
-                        "types": ["change"],
-                    })
-                    resp = await ws.receive_json()
-                    if not resp.get("success"):
-                        raise RuntimeError(f"Errore API recorder: {resp.get('error')}")
+                    raw_change: dict[str, Any] = {}
+                    raw_mean: dict[str, Any] = {}
+                    req_id = 1
+                    if change_ids:
+                        await ws.send_json({
+                            "id": req_id,
+                            "type": "recorder/statistics_during_period",
+                            "start_time": start_iso,
+                            "statistic_ids": change_ids,
+                            "period": "day",
+                            "types": ["change"],
+                        })
+                        resp = await ws.receive_json()
+                        if not resp.get("success"):
+                            raise RuntimeError(f"Errore API recorder: {resp.get('error')}")
+                        raw_change = resp.get("result") or {}
+                        req_id += 1
+                    if mean_ids:
+                        await ws.send_json({
+                            "id": req_id,
+                            "type": "recorder/statistics_during_period",
+                            "start_time": start_iso,
+                            "statistic_ids": mean_ids,
+                            "period": "day",
+                            "types": ["mean"],
+                        })
+                        resp_m = await ws.receive_json()
+                        if resp_m.get("success"):
+                            raw_mean = resp_m.get("result") or {}
 
-                    raw = resp.get("result") or {}
                     parsed: dict[str, dict[str, float]] = {k: {} for k in STAT_KEYS}
                     total_points = 0
                     for key, sid in active_map.items():
-                        rows = raw.get(sid, []) or []
-                        daily: dict[str, float] = {}
-                        for row in rows:
-                            chg = row.get("change")
-                            if chg is None:
-                                continue
-                            d = _to_local_date(row["start"])
-                            daily[d] = round(daily.get(d, 0.0) + float(chg), 4)
-                        parsed[key] = daily
-                        total_points += len(daily)
+                        if key in MEAN_STAT_KEYS:
+                            rows = raw_mean.get(sid, []) or []
+                            daily: dict[str, float] = {}
+                            for row in rows:
+                                mv = row.get("mean")
+                                if mv is None:
+                                    continue
+                                val = float(mv)
+                                # Normalize €/MWh -> €/kWh when values are clearly per-MWh
+                                if val > 5.0:
+                                    val /= 1000.0
+                                d = _to_local_date(row["start"])
+                                daily[d] = round(val, 5)
+                            parsed[key] = daily
+                            total_points += len(daily)
+                        else:
+                            rows = raw_change.get(sid, []) or []
+                            daily = {}
+                            for row in rows:
+                                chg = row.get("change")
+                                if chg is None:
+                                    continue
+                                d = _to_local_date(row["start"])
+                                daily[d] = round(daily.get(d, 0.0) + float(chg), 4)
+                            parsed[key] = daily
+                            total_points += len(daily)
 
                     self._cache_data = parsed
                     self._cache_sig = sig

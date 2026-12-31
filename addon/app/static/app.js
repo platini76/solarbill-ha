@@ -14,6 +14,7 @@
     haEntities: null,
     haEntitiesError: null,
     haEntitiesLoading: false,
+    supportInfo: null,
   };
 
   const MONTH_NAMES = [
@@ -32,6 +33,7 @@
     { group: "Inverter & Batteria (opzionali)", key: "tesla_home", label: "Consumo casa (kWh)", filter: "energy" },
     { group: "Inverter & Batteria (opzionali)", key: "tesla_batt_in", label: "Batteria caricata (kWh)", filter: "energy" },
     { group: "Inverter & Batteria (opzionali)", key: "tesla_batt_out", label: "Batteria scaricata (kWh)", filter: "energy" },
+    { group: "Prezzo energia (opzionale)", key: "ha_pun_eur_kwh", label: "Prezzo PUN / Zonale (€/kWh o €/MWh)", filter: "price" },
   ];
 
   function getLabels() {
@@ -364,6 +366,10 @@
     const gsePct = 100 - acPct;
     const cmpYr = s.compare_year || "";
     const baseYr = s.baseline_year || null;
+    const regGse = s.regime_gse || cfg.regime_gse || "RID";
+    const gseLbl = regGse === "SSP" ? "GSE SSP" : (regGse === "CER" ? "GSE RID + CER" : "GSE RID");
+    const batt = s.battery || {};
+    const useRealAc = !!cfg.usa_prezzo_reale_bolletta;
 
     const setupHtml = s.needs_setup ? `
       <section class="setup-banner">
@@ -451,10 +457,10 @@
         <div class="kpi-card c-green">
           <div class="kpi-label">Risparmio consumi evitati</div>
           <div class="kpi-value kpi-green">${fmtEur(s.pv_risparmio_ac_eur, 0)}</div>
-          <div class="kpi-sub">${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh × €${fmtNum(cfg.tariffa_autoconsumo_eur_kwh, 2)}${s.pv_prezzo_marg_medio_kwh ? `<br/>Al prezzo reale (~${fmtNum(s.pv_prezzo_marg_medio_kwh, 3)} €/kWh): ~${fmtEur(s.pv_autoconsumo_kwh * s.pv_prezzo_marg_medio_kwh, 0)}` : ""}</div>
+          <div class="kpi-sub">${useRealAc ? `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh · Prezzo reale bolletta (mese per mese)` : `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh × €${fmtNum(cfg.tariffa_autoconsumo_eur_kwh, 2)}`}${(!useRealAc && s.pv_prezzo_marg_medio_kwh) ? `<br/>Media bollette: ~${fmtNum(s.pv_prezzo_marg_medio_kwh, 3)} €/kWh (attiva opzione sotto per mese/mese)` : ""}</div>
         </div>
         <div class="kpi-card c-purple">
-          <div class="kpi-label">Incasso energia venduta (GSE RID)</div>
+          <div class="kpi-label">Incasso energia venduta (${esc(gseLbl)})</div>
           <div class="kpi-value kpi-purple">${fmtEur(s.pv_gse_totale_eur, 0)}</div>
           <div class="kpi-sub">Conf. ${fmtEur(s.pv_gse_rid_reale_eur, 0)} (−${fmtEur(s.pv_gse_costi_annuali_eur, 2)} fee) · Stima ${fmtEur(s.pv_gse_rid_stime_eur, 0)}</div>
         </div>
@@ -533,6 +539,45 @@
       </div>`;
       })() : ""}
 
+      ${batt.has_data ? `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Rendimento &amp; Valore Batteria</h3>
+            <div class="card-sub">Calcolato sui flussi reali carica/scarica dell'accumulo (valore netto = scarica × tariffa acquisto − carica × prezzo vendita GSE)</div>
+          </div>
+          ${batt.efficiency_pct !== null ? `<span class="badge badge-ok">Efficienza ${fmtNum(batt.efficiency_pct, 1)}%</span>` : ""}
+        </div>
+        <div class="battery-grid">
+          <div class="hero-stat">
+            <div class="hero-stat-label">Energia scaricata</div>
+            <div class="hero-stat-value kpi-green">${fmtNum(batt.batt_out_kwh, 0)} kWh</div>
+            <div class="hero-stat-sub">Caricata: ${fmtNum(batt.batt_in_kwh, 0)} kWh</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-label">Efficienza round-trip</div>
+            <div class="hero-stat-value">${batt.efficiency_pct !== null ? `${fmtNum(batt.efficiency_pct, 1)}%` : "—"}</div>
+            <div class="hero-stat-sub">${batt.cicli_equivalenti !== null ? `~${fmtNum(batt.cicli_equivalenti, 1)} cicli equiv.` : "Imposta kWh accumulo"}</div>
+          </div>
+          <div class="hero-stat">
+            <div class="hero-stat-label">Valore netto accumulo</div>
+            <div class="hero-stat-value kpi-primary">${fmtEur(batt.gain_cumulato_eur, 0)}</div>
+            <div class="hero-stat-sub">Proiezione: ${fmtEur(batt.gain_annuo_proiettato_eur, 0)}/anno</div>
+          </div>
+          ${batt.costo_batteria_eur > 0 ? `
+          <div class="hero-stat">
+            <div class="hero-stat-label">Payback solo batteria</div>
+            <div class="hero-stat-value kpi-amber">${batt.payback_netto_semplice_anni !== null ? `${fmtNum(batt.payback_netto_semplice_anni, 1)} anni` : "—"}</div>
+            <div class="hero-stat-sub">Netto ${fmtEur(batt.costo_netto_fiscale_eur, 0)} · Lordo ${batt.payback_lordo_anni !== null ? `${fmtNum(batt.payback_lordo_anni, 1)}a` : "—"}</div>
+          </div>` : `
+          <div class="hero-stat">
+            <div class="hero-stat-label">Payback solo batteria</div>
+            <div class="hero-stat-value dim">—</div>
+            <div class="hero-stat-sub">Inserisci il costo in Impostazioni</div>
+          </div>`}
+        </div>
+      </div>` : ""}
+
       <div class="card">
         <div class="card-header">
           <div>
@@ -540,34 +585,42 @@
             <div class="card-sub">Detrazione ${fmtNum(pb.detrazione_pct, 0)}% sul totale lordo (<b>${fmtEur(pb.detrazione_annua, 0)}/anno</b> × ${pb.detrazione_anni} anni) · Ripagato lordo: <b>${fmtNum(pb.pct_ripagato_lordo, 1)}%</b></div>
           </div>
         </div>
-        <form id="config-form" class="params-bar">
-          <label>Investimento lordo (€)
-            <input type="number" step="50" id="cfg-inv" value="${cfg.investimento_eur}" />
-          </label>
-          <label>${esc(bonus)} (€)
-            <input type="number" step="50" id="cfg-bonus" value="${cfg.bonus_tesla_eur}" />
-          </label>
-          <label>Detrazione fiscale (%)
-            <input type="number" step="1" id="cfg-det-pct" value="${cfg.detrazione_pct}" />
-          </label>
-          <label>Anni detrazione
-            <input type="number" step="1" id="cfg-det-anni" value="${cfg.detrazione_anni}" />
-          </label>
-          <label>Valore autoconsumo (€/kWh)
-            <input type="number" step="0.01" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
-          </label>
-          <label>Stima GSE mancanti (€/kWh)
-            <input type="number" step="0.005" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
-          </label>
-          <label>Costo annuale GSE (€)
-            <input type="number" step="0.01" id="cfg-gse-fee" value="${cfg.costo_annuale_gse_eur}" />
-          </label>
-          <div class="params-submit-cell">
+        <form id="config-form">
+          <div class="params-bar">
+            <label>Investimento lordo (€)
+              <input type="number" step="50" id="cfg-inv" value="${cfg.investimento_eur}" />
+            </label>
+            <label>${esc(bonus)} (€)
+              <input type="number" step="50" id="cfg-bonus" value="${cfg.bonus_tesla_eur}" />
+            </label>
+            <label>Detrazione fiscale (%)
+              <input type="number" step="1" id="cfg-det-pct" value="${cfg.detrazione_pct}" />
+            </label>
+            <label>Anni detrazione
+              <input type="number" step="1" id="cfg-det-anni" value="${cfg.detrazione_anni}" />
+            </label>
+            <label>Valore autoconsumo (€/kWh)
+              <input type="number" step="0.01" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
+            </label>
+            <label>Stima GSE mancanti (€/kWh)
+              <input type="number" step="0.005" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
+            </label>
+            <label>Costo annuale GSE (€)
+              <input type="number" step="0.01" id="cfg-gse-fee" value="${cfg.costo_annuale_gse_eur}" />
+            </label>
+            <div class="params-submit-cell" style="justify-content:flex-end">
+              <button type="submit" class="btn btn-primary">Ricalcola</button>
+            </div>
+          </div>
+          <div class="sim-toggles">
+            <label class="checkbox-label">
+              <input type="checkbox" id="cfg-use-real-ac" ${cfg.usa_prezzo_reale_bolletta ? "checked" : ""} />
+              <span>Usa prezzo marginale reale della bolletta (<b>mese per mese / bimestre</b>, fallback tariffa fissa)</span>
+            </label>
             <label class="checkbox-label">
               <input type="checkbox" id="cfg-cer" ${cfg.includi_cer ? "checked" : ""} />
-              <span>Includi CER</span>
+              <span>Includi incentivi CER</span>
             </label>
-            <button type="submit" class="btn btn-primary">Ricalcola</button>
           </div>
         </form>
       </div>
@@ -665,10 +718,10 @@
                     <td class="dim">${fmtNum(teI(m), 1)}</td>
                     <td class="${di !== null ? "pos" : "dim"}">${di !== null ? fmtSigned(di, 1) : "—"}</td>
                     <td class="grp-gse" title="${m.gse_picco_kw ? `Picco immesso: ${fmtNum(m.gse_picco_kw, 3)} kW · Acq: ${esc(m.gse_data_acquisizione)}` : ""}">${fmtNum(m.gse_energia_netta, 1)}${(m.gse_stato_misura || "").toLowerCase() === "assente" ? ' <span class="badge badge-warn" style="font-size:9px;padding:1px 5px">Assente</span>' : ""}</td>
-                    <td class="${m.gse_rid_estimated ? "est" : ""}" title="${m.gse_data_valuta ? `Pag. ${esc(m.gse_data_valuta)} · Doc ${esc(m.gse_numero_documento)} (${esc(m.gse_stato_pagamento)})` : ""}">${m.gse_rid_eur !== null ? fmtEur(m.gse_rid_eur) : "—"}${m.gse_costo_annuale_eur ? `<div class="neg" style="font-size:10px">-${fmtEur(m.gse_costo_annuale_eur)}</div>` : (m.gse_data_valuta ? `<div class="dim" style="font-size:10px">${esc(m.gse_data_valuta)}</div>` : "")}</td>
+                    <td class="${m.gse_rid_estimated ? "est" : ""}" title="${m.gse_rid_estimated ? `Stimato (${esc(m.gse_est_source || "stima fissa")})` : (m.gse_data_valuta ? `Pag. ${esc(m.gse_data_valuta)} · Doc ${esc(m.gse_numero_documento)} (${esc(m.gse_stato_pagamento)})` : "")}">${m.gse_rid_eur !== null ? fmtEur(m.gse_rid_eur) : "—"}${m.gse_costo_annuale_eur ? `<div class="neg" style="font-size:10px">-${fmtEur(m.gse_costo_annuale_eur)}</div>` : (m.gse_data_valuta ? `<div class="dim" style="font-size:10px">${esc(m.gse_data_valuta)}</div>` : (m.gse_rid_estimated && m.gse_est_source === "PUN HA" ? `<div class="dim" style="font-size:9.5px">PUN HA</div>` : ""))}</td>
                     <td class="dim">${m.gse_euro_kwh !== null ? fmtNum(m.gse_euro_kwh, 3) : "—"}</td>
                     <td class="dim">${fmtEur(m.ha_comp_eur, 0)}</td>
-                    <td class="grp-ben">${m.risparmio_autoconsumo_eur ? fmtEur(m.risparmio_autoconsumo_eur, 0) : '<span class="dim">—</span>'}</td>
+                    <td class="grp-ben" title="${m.tariffa_ac_eff_eur_kwh ? `€${fmtNum(m.tariffa_ac_eff_eur_kwh, 3)}/kWh (${esc(m.tariffa_ac_source || "fissa")})` : ""}">${m.risparmio_autoconsumo_eur ? fmtEur(m.risparmio_autoconsumo_eur, 0) : '<span class="dim">—</span>'}</td>
                     <td class="${m.beneficio_totale_eur > 0 ? "pos" : "dim"}"><b>${fmtEur(m.beneficio_totale_eur, 0)}</b></td>
                     <td><button class="btn btn-sm" data-edit-month="${m.month}">Modifica</button></td>
                   </tr>`;
@@ -720,6 +773,7 @@
     const nIssues = nAlerts + nWarns;
     const badgeCls = nAlerts > 0 ? "badge-err" : (nWarns > 0 ? "badge-warn" : "badge-ok");
     const badgeTxt = nIssues === 0 ? "Nessuna anomalia" : `${nIssues} avvis${nIssues === 1 ? "o" : "i"} rilevat${nIssues === 1 ? "o" : "i"}`;
+    const fasce = state.data.summary?.fasce_arera || {};
 
     return `
       <div class="card">
@@ -741,6 +795,46 @@
             </div>`).join("") : `<div class="dim">Nessun dato sufficiente per eseguire i controlli automatici.</div>`}
         </div>
       </div>
+
+      ${(fasce.has_prel || fasce.has_imm) ? `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Ripartizione fasce ARERA (era FV)</h3>
+            <div class="card-sub">Calcolata dai CSV quartorari ${esc(dist)} (festivi e domeniche in F3)</div>
+          </div>
+        </div>
+        ${fasce.has_prel ? `
+        <div class="fasce-row">
+          <div class="fasce-meta">
+            <b>Prelievo</b>
+            <span class="dim">F1 ${fmtNum(fasce.prel.f1_pct, 1)}% (${fmtNum(fasce.prel.f1, 0)} kWh) · F2 ${fmtNum(fasce.prel.f2_pct, 1)}% (${fmtNum(fasce.prel.f2, 0)} kWh) · F3 ${fmtNum(fasce.prel.f3_pct, 1)}% (${fmtNum(fasce.prel.f3, 0)} kWh)</span>
+          </div>
+          <div class="fasce-bar">
+            <div class="f-seg-1" style="width:${fasce.prel.f1_pct}%"></div>
+            <div class="f-seg-2" style="width:${fasce.prel.f2_pct}%"></div>
+            <div class="f-seg-3" style="width:${fasce.prel.f3_pct}%"></div>
+          </div>
+        </div>` : ""}
+        ${fasce.has_imm ? `
+        <div class="fasce-row">
+          <div class="fasce-meta">
+            <b>Immissione</b>
+            <span class="dim">F1 ${fmtNum(fasce.imm.f1_pct, 1)}% (${fmtNum(fasce.imm.f1, 0)} kWh) · F2 ${fmtNum(fasce.imm.f2_pct, 1)}% (${fmtNum(fasce.imm.f2, 0)} kWh) · F3 ${fmtNum(fasce.imm.f3_pct, 1)}% (${fmtNum(fasce.imm.f3, 0)} kWh)</span>
+          </div>
+          <div class="fasce-bar">
+            <div class="f-seg-1" style="width:${fasce.imm.f1_pct}%"></div>
+            <div class="f-seg-2" style="width:${fasce.imm.f2_pct}%"></div>
+            <div class="f-seg-3" style="width:${fasce.imm.f3_pct}%"></div>
+          </div>
+        </div>` : ""}
+        <div class="chart-legend" style="margin-top:6px">
+          <span class="legend-item"><span class="swatch" style="background:var(--amber)"></span>F1 (Lun–Ven 8–19)</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--primary)"></span>F2 (Lun–Ven 7–8/19–23, Sab 7–23)</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--green)"></span>F3 (Notti, Dom, Festivi)</span>
+        </div>
+        ${fasce.hint ? `<div class="fasce-hint">${esc(fasce.hint)}</div>` : ""}
+      </div>` : ""}
 
       <div class="grid-2">
         <div class="card">
@@ -903,6 +997,9 @@
       if (filterKind === "monetary") {
         return e.device_class === "monetary" || e.unit === "EUR" || e.unit === "€" || e.entity_id.includes("cost") || e.entity_id.includes("compensation");
       }
+      if (filterKind === "price") {
+        return e.device_class === "price" || e.entity_id.toLowerCase().includes("pun") || (e.unit || "").toLowerCase().includes("/kwh") || (e.unit || "").toLowerCase().includes("/mwh");
+      }
       return e.device_class === "energy" || ["kWh", "Wh", "MWh"].includes(e.unit);
     });
     const list = filtered.length ? filtered : ents;
@@ -930,7 +1027,9 @@
     });
 
     const meterSlots = HA_SLOTS.filter((s) => s.group.startsWith("Contatore"));
-    const invSlots = HA_SLOTS.filter((s) => !s.group.startsWith("Contatore"));
+    const invSlots = HA_SLOTS.filter((s) => s.group.startsWith("Inverter"));
+    const priceSlots = HA_SLOTS.filter((s) => s.group.startsWith("Prezzo"));
+    const curReg = String(cfg.regime_gse || "RID").toUpperCase();
 
     return `
       <div class="card">
@@ -948,7 +1047,14 @@
             <label>Indirizzo<input type="text" id="pc-indirizzo" value="${esc(cfg.indirizzo)}" placeholder="Opzionale" /></label>
             <label>POD (protezione anti-errore PDF)<input type="text" id="pc-pod" value="${esc(cfg.pod)}" placeholder="es. IT001E00000000" /></label>
             <label>CENSIMP<input type="text" id="pc-censimp" value="${esc(cfg.censimp)}" placeholder="Opzionale" /></label>
-            <label>Contratto GSE RID<input type="text" id="pc-gse" value="${esc(cfg.contratto_gse)}" placeholder="es. RID0000000" /></label>
+            <label>Contratto GSE<input type="text" id="pc-gse" value="${esc(cfg.contratto_gse)}" placeholder="es. RID0000000" /></label>
+            <label>Regime GSE
+              <select id="pc-regime">
+                <option value="RID" ${curReg === "RID" ? "selected" : ""}>RID — Ritiro Dedicato</option>
+                <option value="SSP" ${curReg === "SSP" ? "selected" : ""}>SSP — Scambio Sul Posto</option>
+                <option value="CER" ${curReg === "CER" ? "selected" : ""}>RID + CER — Comunità Energetica</option>
+              </select>
+            </label>
             <label>Data attivazione FV<input type="date" id="pc-act" value="${esc(cfg.data_attivazione)}" /></label>
           </div>
 
@@ -958,6 +1064,7 @@
             <label>Modelli pannelli<input type="text" id="pc-pannelli" value="${esc(cfg.modelli_pannelli)}" placeholder="es. Marca Modello 450W" /></label>
             <label>Potenza inverter (kW)<input type="number" step="0.1" id="pc-inv-kw" value="${cfg.potenza_inverter_kw || ""}" placeholder="es. 6.0" /></label>
             <label>Accumulo (kWh)<input type="number" step="0.1" id="pc-bat-kwh" value="${cfg.batteria_kwh || ""}" placeholder="es. 10.0" /></label>
+            <label>Costo batteria (€, opz. ROI)<input type="number" step="50" id="pc-batt-cost" value="${cfg.costo_batteria_eur || ""}" placeholder="es. 4500" /></label>
             <label>Descrizione inverter / accumulo<input type="text" id="pc-inv-desc" value="${esc(cfg.modello_inverter)}" placeholder="es. Inverter ibrido + batteria" /></label>
           </div>
 
@@ -1004,10 +1111,33 @@
                 </select>
               </label>`).join("")}
           </div>
+          <div class="settings-section-title">Prezzo energia per stima GSE pendenti (opzionale)</div>
+          <div class="entity-grid">
+            ${priceSlots.map((slot) => `
+              <label>${esc(slot.label)}
+                <select data-ha-slot="${slot.key}">
+                  ${renderEntityOptions(haEnt[slot.key] || "", slot.filter)}
+                </select>
+              </label>`).join("")}
+          </div>
           <div class="form-actions-right">
             <button type="submit" class="btn btn-primary">Salva sensori HA</button>
           </div>
         </form>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Backup &amp; Ripristino dati</h3>
+            <div class="card-sub">Esporta o ripristina l'intero archivio locale di SolarBill (impostazioni, CSV, bollette, GSE, letture e moduli)</div>
+          </div>
+          <div class="backup-actions">
+            <button type="button" id="btn-backup-json" class="btn btn-secondary">Scarica backup JSON</button>
+            <button type="button" id="btn-restore-json" class="btn btn-secondary">Ripristina backup JSON</button>
+            <input type="file" id="restore-file-input" accept=".json" style="display:none" />
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -1157,6 +1287,7 @@
             prezzo_gse_stima_eur_kwh: document.getElementById("cfg-gse-est").value,
             costo_annuale_gse_eur: document.getElementById("cfg-gse-fee").value,
             includi_cer: document.getElementById("cfg-cer").checked,
+            usa_prezzo_reale_bolletta: document.getElementById("cfg-use-real-ac").checked,
           });
           state.data = res.dashboard;
           updateHeader();
@@ -1180,11 +1311,13 @@
             pod: document.getElementById("pc-pod").value,
             censimp: document.getElementById("pc-censimp").value,
             contratto_gse: document.getElementById("pc-gse").value,
+            regime_gse: document.getElementById("pc-regime").value,
             data_attivazione: document.getElementById("pc-act").value,
             potenza_kwp: document.getElementById("pc-kwp").value,
             modelli_pannelli: document.getElementById("pc-pannelli").value,
             potenza_inverter_kw: document.getElementById("pc-inv-kw").value,
             batteria_kwh: document.getElementById("pc-bat-kwh").value,
+            costo_batteria_eur: document.getElementById("pc-batt-cost").value,
             modello_inverter: document.getElementById("pc-inv-desc").value,
             fornitore_nome: document.getElementById("pc-forn").value,
             distributore_nome: document.getElementById("pc-dist").value,
@@ -1205,6 +1338,56 @@
     const btnRelEnt = document.getElementById("btn-reload-entities");
     if (btnRelEnt) {
       btnRelEnt.addEventListener("click", () => loadHaEntities(true));
+    }
+
+    const btnBak = document.getElementById("btn-backup-json");
+    if (btnBak) {
+      btnBak.addEventListener("click", async () => {
+        try {
+          const resp = await fetch("./api/backup");
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const disp = resp.headers.get("Content-Disposition") || "";
+          const m = disp.match(/filename="([^"]+)"/);
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = m ? m[1] : "solarbill_backup.json";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          URL.revokeObjectURL(url);
+          showToast("Backup JSON scaricato");
+        } catch (err) {
+          showToast(`Errore backup: ${err.message}`, "err");
+        }
+      });
+    }
+    const btnRes = document.getElementById("btn-restore-json");
+    const fiRes = document.getElementById("restore-file-input");
+    if (btnRes && fiRes) {
+      btnRes.addEventListener("click", () => fiRes.click());
+      fiRes.addEventListener("change", async () => {
+        const f = fiRes.files?.[0];
+        if (!f) return;
+        if (!confirm(`Ripristinare il backup "${f.name}"? I dati attuali di SolarBill verranno sostituiti.`)) {
+          fiRes.value = "";
+          return;
+        }
+        try {
+          const parsed = JSON.parse(await f.text());
+          const res = await apiPostJson("./api/restore", parsed);
+          state.data = res.dashboard;
+          state.lastSyncAt = Date.now();
+          updateHeader();
+          render();
+          showToast("Backup ripristinato correttamente");
+        } catch (err) {
+          showToast(`Errore ripristino: ${err.message}`, "err");
+        } finally {
+          fiRes.value = "";
+        }
+      });
     }
 
     const haForm = document.getElementById("ha-entities-form");
@@ -1364,6 +1547,8 @@
     });
   });
 
+  document.getElementById("btn-print").addEventListener("click", () => window.print());
+
   document.getElementById("btn-export").addEventListener("click", async () => {
     try {
       const resp = await fetch("./api/export");
@@ -1462,6 +1647,7 @@
   async function loadSupportInfo() {
     try {
       const info = await apiGet("./api/support");
+      state.supportInfo = info;
       const ghBtn = document.getElementById("btn-gh-sponsor");
       const bmcBtn = document.getElementById("btn-bmc-support");
       const cntEl = document.getElementById("gh-sponsor-count");
@@ -1479,6 +1665,43 @@
       // Offline / network unavailable: keep default link buttons cleanly
     }
   }
+
+  function openSponsorsModal() {
+    const body = document.getElementById("sponsors-wall-body");
+    const info = state.supportInfo || {};
+    const list = Array.isArray(info.sponsors) ? info.sponsors : [];
+    const ghUrl = info.github_sponsors_url || "https://github.com/sponsors/platini76";
+    const bmcUrl = info.bmc_url || "https://buymeacoffee.com/platini76";
+    if (list.length) {
+      body.innerHTML = `
+        <p class="card-sub">Grazie di cuore a chi sostiene lo sviluppo di SolarBill! (Vengono mostrati solo gli sponsor pubblici.)</p>
+        <div class="sponsors-list">
+          ${list.map((sp) => `
+            <a class="sponsor-chip" href="${esc(sp.url || ghUrl)}" target="_blank" rel="noopener noreferrer">
+              ${sp.avatar ? `<img class="sponsor-avatar" src="${esc(sp.avatar)}" alt="" />` : ""}
+              <span>${esc(sp.name || sp.login || "Sponsor")}</span>
+              <span class="sponsor-platform">${esc(sp.platform === "buymeacoffee" ? "BMC" : "GitHub")}</span>
+            </a>`).join("")}
+        </div>`;
+    } else {
+      body.innerHTML = `
+        <div class="sponsors-empty">
+          <p>Al momento non ci sono ancora sponsor pubblici elencati.</p>
+          <p>Diventa il primo a sostenere <b>SolarBill</b>!</p>
+          <div class="footer-support" style="margin-top:12px">
+            <a class="support-btn support-btn-gh" href="${esc(ghUrl)}" target="_blank" rel="noopener noreferrer">GitHub Sponsors</a>
+            <a class="support-btn support-btn-bmc" href="${esc(bmcUrl)}" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a>
+          </div>
+        </div>`;
+    }
+    document.getElementById("sponsors-modal").classList.remove("hidden");
+  }
+
+  const btnWall = document.getElementById("btn-sponsors-wall");
+  if (btnWall) btnWall.addEventListener("click", openSponsorsModal);
+  document.querySelectorAll("[data-close-sponsors]").forEach((el) => {
+    el.addEventListener("click", () => document.getElementById("sponsors-modal").classList.add("hidden"));
+  });
 
   const initHash = (window.location.hash || "").replace(/^#/, "").trim();
   if (["overview", "monthly", "diff", "upload", "plant"].includes(initHash)) {

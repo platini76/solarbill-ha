@@ -129,6 +129,7 @@ def _build_diagnostics(
     meter_lbl: str = "Meter",
     inv_lbl: str = "Inverter",
     ha_configured: bool = True,
+    regime_gse: str = "RID",
 ) -> list[dict[str, str]]:
     """Generate live, data-driven anomaly & consistency checks."""
     items: list[dict[str, str]] = []
@@ -252,7 +253,7 @@ def _build_diagnostics(
             "detail": f"Tutte le bollette complete coincidono con i CSV {dist_lbl} (scarto massimo {_fmt_it(bill_max_delta, 1)} kWh).",
         })
 
-    # 4. Coerenza Misure GSE RID vs ASM & Scadenzario fatturazione/pagamenti
+    # 4. Coerenza Misure GSE vs Distributore & Scadenzario fatturazione/pagamenti
     gse_checked = 0
     gse_max_delta = 0.0
     gse_bad: list[str] = []
@@ -270,7 +271,7 @@ def _build_diagnostics(
             gse_max_delta = max(gse_max_delta, abs(delta))
             if abs(delta) > 1.0:
                 gse_bad.append(f"{ym} ({'+' if delta > 0 else ''}{_fmt_it(delta, 2)} kWh)")
-        if m.get("gse_rid_raw") is None and ((a_imm or 0) > 0 or (m.get("shelly_immissione") or 0) > 0):
+        if regime_gse != "SSP" and m.get("gse_rid_raw") is None and ((a_imm or 0) > 0 or (m.get("shelly_immissione") or 0) > 0):
             exp = _gse_expected_dates(ym, gse_schedule)
             stato = (manual.get("gse_stato_misura") or "").strip().lower()
             if today_date > exp["valuta_due"]:
@@ -280,15 +281,23 @@ def _build_diagnostics(
                 gse_pending_inv.append(f"{ym} (fattura {exp['fattura_lbl']} · valuta {exp['val_range']})")
             else:
                 gse_on_track.append(f"{ym} (mis. {exp['acq_range']} · fatt. {exp['fattura_lbl']} · val. {exp['val_range']})")
+    if regime_gse == "SSP":
+        items.append({
+            "id": "gse_ssp_info",
+            "severity": "info",
+            "title": "Regime Scambio Sul Posto (SSP)",
+            "metric": "Conguaglio annuale",
+            "detail": "In regime SSP il GSE eroga acconti semestrali e il conguaglio annuale entro giugno dell'anno successivo (nessun avviso mensile M+2).",
+        })
     if gse_bad:
         items.append({
             "id": "gse_diff",
             "severity": "warning",
-            "title": f"Differenza misure GSE RID vs {dist_lbl}",
+            "title": f"Differenza misure GSE {regime_gse} vs {dist_lbl}",
             "metric": f"{len(gse_bad)} mes{'e' if len(gse_bad) == 1 else 'i'} >1 kWh",
             "detail": f"Scarto tra energia netta GSE e immissione {dist_lbl} su: {', '.join(gse_bad)}.",
         })
-    if gse_overdue or gse_pending_inv or gse_on_track:
+    if regime_gse != "SSP" and (gse_overdue or gse_pending_inv or gse_on_track):
         if gse_overdue:
             sched_sev = "alert"
             sched_metric = f"{len(gse_overdue)} in ritardo"
@@ -320,7 +329,7 @@ def _build_diagnostics(
         items.append({
             "id": "gse_ok",
             "severity": "ok",
-            "title": f"Coerenza misure GSE RID vs {dist_lbl}",
+            "title": f"Coerenza misure GSE vs {dist_lbl}",
             "metric": f"{gse_checked} mesi allineati",
             "detail": f"L'energia netta nei file GSE coincide con i CSV {dist_lbl} (scarto massimo {_fmt_it(gse_max_delta, 3)} kWh).",
         })
@@ -450,12 +459,30 @@ def compute_dashboard(
     tariffa_ac = float(cfg.get("tariffa_autoconsumo_eur_kwh") if cfg.get("tariffa_autoconsumo_eur_kwh") is not None else 0.26)
     gse_est_price = float(cfg.get("prezzo_gse_stima_eur_kwh") if cfg.get("prezzo_gse_stima_eur_kwh") is not None else 0.125)
     annual_gse_fee = float(cfg.get("costo_annuale_gse_eur") if cfg.get("costo_annuale_gse_eur") is not None else 8.54)
-    includi_cer = bool(cfg.get("includi_cer", False))
+    regime_gse = str(cfg.get("regime_gse") or "RID").strip().upper()
+    if regime_gse not in ("RID", "SSP", "CER"):
+        regime_gse = "RID"
+    includi_cer = bool(cfg.get("includi_cer", False)) or (regime_gse == "CER")
+    usa_prezzo_reale = bool(cfg.get("usa_prezzo_reale_bolletta", False))
+    costo_batteria_eur = float(cfg.get("costo_batteria_eur") or 0.0)
+    batteria_kwh = float(cfg.get("batteria_kwh") or 0.0)
     investimento = float(cfg.get("investimento_eur") or 0.0)
     bonus_tesla = float(cfg.get("bonus_tesla_eur") or 0.0)
     detrazione_pct = float(cfg.get("detrazione_pct") if cfg.get("detrazione_pct") is not None else 50.0)
     detrazione_anni = max(1, int(cfg.get("detrazione_anni") or 10))
     quota_fissa_ref = float(cfg.get("quota_fissa_bolletta_mese_eur") if cfg.get("quota_fissa_bolletta_mese_eur") is not None else 15.0)
+
+    # Strictly per-month (or its exact bimestral bill) marginal price — NEVER multi-month averaged
+    monthly_bill_price: dict[str, tuple[float, str]] = {}
+    for idx_m, ym_m in enumerate(months_list):
+        man_m = manual_monthly.get(ym_m, {})
+        pm_val = man_m.get("unoenergy_prezzo_marg_kwh")
+        if pm_val is not None and float(pm_val) > 0:
+            monthly_bill_price[ym_m] = (float(pm_val), "bolletta")
+            if bool(man_m.get("unoenergy_bimestrale", False)) and idx_m > 0:
+                prev_ym_m = months_list[idx_m - 1]
+                if prev_ym_m not in monthly_bill_price:
+                    monthly_bill_price[prev_ym_m] = (float(pm_val), "bimestre")
 
     ha_keys = list(ha_daily.keys())
     months_out: list[dict[str, Any]] = []
@@ -478,6 +505,15 @@ def compute_dashboard(
     pv_tesla_home_full = 0.0
     pv_autoconsumo_kwh = 0.0
     pv_risparmio_ac_eur = 0.0
+    pv_batt_in_kwh = 0.0
+    pv_batt_out_kwh = 0.0
+    pv_batt_gain_eur = 0.0
+    pv_f1_prel = 0.0
+    pv_f2_prel = 0.0
+    pv_f3_prel = 0.0
+    pv_f1_imm = 0.0
+    pv_f2_imm = 0.0
+    pv_f3_imm = 0.0
     pv_gse_rid_reale = 0.0
     pv_gse_rid_stime = 0.0
     pv_gse_costi_annuali = 0.0
@@ -600,11 +636,16 @@ def compute_dashboard(
         gse_lorda_est = gse_lorda_raw is None and gse_lorda is not None
 
         gse_rid_est = False
+        gse_est_source = ""
+        pun_vals = [v for d, v in ha_daily.get("ha_pun_eur_kwh", {}).items() if d.startswith(ym) and v > 0]
+        gse_est_m_price = (sum(pun_vals) / len(pun_vals)) if pun_vals else gse_est_price
+        gse_est_m_src = "PUN HA" if pun_vals else "stima fissa"
         gse_rid_eur: float | None = gse_rid_raw
         if gse_rid_eur is None and is_pv_era and (asm_imm or ha_full.get("shelly_immissione")):
             base_exp = asm_imm if asm_imm is not None else (ha_full.get("shelly_immissione") or 0.0)
-            gse_rid_eur = base_exp * gse_est_price
+            gse_rid_eur = base_exp * gse_est_m_price
             gse_rid_est = True
+            gse_est_source = gse_est_m_src
 
         gse_eur_kwh = (
             (gse_rid_eur / gse_netta)
@@ -612,8 +653,14 @@ def compute_dashboard(
             else None
         )
 
+        # Strict monthly (or bimestral) bill marginal price when usa_prezzo_reale is enabled
+        if usa_prezzo_reale and ym in monthly_bill_price:
+            tariffa_ac_eff, tariffa_ac_src = monthly_bill_price[ym]
+        else:
+            tariffa_ac_eff, tariffa_ac_src = tariffa_ac, "fissa"
+
         # Economic benefit of PV for this month
-        risp_ac_eur = (autoconsumo_kwh * tariffa_ac) if autoconsumo_kwh is not None else 0.0
+        risp_ac_eur = (autoconsumo_kwh * tariffa_ac_eff) if autoconsumo_kwh is not None else 0.0
         cer_eff = cer_eur if includi_cer else 0.0
         gse_eff = gse_rid_eur or 0.0
         beneficio_tot_eur = risp_ac_eur + gse_eff + cer_eff - gse_cost_raw
@@ -663,6 +710,19 @@ def compute_dashboard(
             pv_tesla_home_full += home_kwh or 0.0
             pv_autoconsumo_kwh += autoconsumo_kwh or 0.0
             pv_risparmio_ac_eur += risp_ac_eur
+            if batt_in is not None and batt_in > 0:
+                pv_batt_in_kwh += batt_in
+            if batt_out is not None and batt_out > 0:
+                pv_batt_out_kwh += batt_out
+            gse_m_px = gse_eur_kwh if gse_eur_kwh is not None else gse_est_m_price
+            if (batt_out or 0.0) > 0 or (batt_in or 0.0) > 0:
+                pv_batt_gain_eur += ((batt_out or 0.0) * tariffa_ac_eff) - ((batt_in or 0.0) * gse_m_px)
+            pv_f1_prel += f1_prel
+            pv_f2_prel += f2_prel
+            pv_f3_prel += f3_prel
+            pv_f1_imm += f1_imm
+            pv_f2_imm += f2_imm
+            pv_f3_imm += f3_imm
             if gse_rid_raw is not None:
                 pv_gse_rid_reale += gse_rid_raw
             else:
@@ -686,7 +746,7 @@ def compute_dashboard(
             doc_num = (manual.get("gse_numero_documento") or "").strip()
             has_export = (asm_imm or 0.0) > 0.0 or (ha_full.get("shelly_immissione") or 0.0) > 0.0 or stato_mis == "assente"
             meta_est = f"~€{_fmt_it(gse_eff, 2)} · {_fmt_it(gse_netta or 0, 0)} kWh"
-            if not needs_setup and gse_rid_raw is None and has_export:
+            if not needs_setup and regime_gse != "SSP" and gse_rid_raw is None and has_export:
                 if today_date > exp_gse["valuta_due"]:
                     short_txt = (
                         f"Misura Assente · Valuta {exp_gse['val_range']}"
@@ -749,7 +809,7 @@ def compute_dashboard(
                         "meta": meta_est,
                         "message": f"{ym}: GSE nei termini — {short_txt} ({meta_est})",
                     })
-            elif not needs_setup and gse_rid_raw is not None and not doc_num:
+            elif not needs_setup and regime_gse != "SSP" and gse_rid_raw is not None and not doc_num:
                 missing_alerts.append({
                     "month": ym,
                     "source": "gse",
@@ -842,6 +902,9 @@ def compute_dashboard(
             "gse_rid_eur": _r(gse_rid_eur, 2),
             "gse_rid_raw": _r(gse_rid_raw, 2),
             "gse_rid_estimated": gse_rid_est,
+            "gse_est_source": gse_est_source,
+            "tariffa_ac_eff_eur_kwh": _r(tariffa_ac_eff, 4),
+            "tariffa_ac_source": tariffa_ac_src,
             "gse_euro_kwh": _r(gse_eur_kwh, 4),
             "gse_energia_netta": _r(gse_netta, 3),
             "gse_energia_lorda": _r(gse_lorda, 3),
@@ -1038,7 +1101,52 @@ def compute_dashboard(
         meter_lbl=meter_lbl,
         inv_lbl=inv_lbl,
         ha_configured=ha_configured,
+        regime_gse=regime_gse,
     )
+
+    # Battery ROI summary
+    batt_eff_pct = (pv_batt_out_kwh / pv_batt_in_kwh * 100.0) if pv_batt_in_kwh > 0 else None
+    batt_cycles = (pv_batt_out_kwh / batteria_kwh) if (batteria_kwh > 0 and pv_batt_out_kwh > 0) else None
+    batt_gain_annuo = max(0.0, pv_batt_gain_eur * annual_factor) if pv_batt_out_kwh > 0 else 0.0
+    batt_netto_fiscale = max(0.0, costo_batteria_eur * (1.0 - detrazione_pct / 100.0)) if costo_batteria_eur > 0 else 0.0
+    battery_summary = {
+        "has_data": pv_batt_out_kwh > 0 or pv_batt_in_kwh > 0,
+        "batt_in_kwh": round(pv_batt_in_kwh, 2),
+        "batt_out_kwh": round(pv_batt_out_kwh, 2),
+        "efficiency_pct": _r(batt_eff_pct, 1),
+        "cicli_equivalenti": _r(batt_cycles, 1),
+        "gain_cumulato_eur": round(pv_batt_gain_eur, 2),
+        "gain_annuo_proiettato_eur": round(batt_gain_annuo, 2),
+        "costo_batteria_eur": round(costo_batteria_eur, 2),
+        "costo_netto_fiscale_eur": round(batt_netto_fiscale, 2),
+        "payback_lordo_anni": _r(costo_batteria_eur / batt_gain_annuo, 1) if (costo_batteria_eur > 0 and batt_gain_annuo > 0) else None,
+        "payback_netto_semplice_anni": _r(batt_netto_fiscale / batt_gain_annuo, 1) if (batt_netto_fiscale > 0 and batt_gain_annuo > 0) else None,
+    }
+
+    # ARERA F1/F2/F3 summary (PV era)
+    tot_prel_f = pv_f1_prel + pv_f2_prel + pv_f3_prel
+    tot_imm_f = pv_f1_imm + pv_f2_imm + pv_f3_imm
+    f1_p_pct = round(pv_f1_prel / tot_prel_f * 100.0, 1) if tot_prel_f > 0 else 0.0
+    f2_p_pct = round(pv_f2_prel / tot_prel_f * 100.0, 1) if tot_prel_f > 0 else 0.0
+    f3_p_pct = round(max(0.0, 100.0 - f1_p_pct - f2_p_pct), 1) if tot_prel_f > 0 else 0.0
+    f1_i_pct = round(pv_f1_imm / tot_imm_f * 100.0, 1) if tot_imm_f > 0 else 0.0
+    f2_i_pct = round(pv_f2_imm / tot_imm_f * 100.0, 1) if tot_imm_f > 0 else 0.0
+    f3_i_pct = round(max(0.0, 100.0 - f1_i_pct - f2_i_pct), 1) if tot_imm_f > 0 else 0.0
+    if tot_prel_f <= 0:
+        fasce_hint = ""
+    elif (f2_p_pct + f3_p_pct) >= 70.0:
+        fasce_hint = "Prelievi concentrati in F2+F3: una tariffa bioraria o trioraria tende a essere favorevole."
+    elif f1_p_pct >= 40.0:
+        fasce_hint = "Quota F1 elevata (≥40%): conviene valutare una tariffa monoraria."
+    else:
+        fasce_hint = "Distribuzione equilibrata tra fasce: la differenza tra monoraria e bioraria è ridotta."
+    fasce_summary = {
+        "has_prel": tot_prel_f > 0,
+        "has_imm": tot_imm_f > 0,
+        "prel": {"f1": round(pv_f1_prel, 2), "f2": round(pv_f2_prel, 2), "f3": round(pv_f3_prel, 2), "f1_pct": f1_p_pct, "f2_pct": f2_p_pct, "f3_pct": f3_p_pct},
+        "imm": {"f1": round(pv_f1_imm, 2), "f2": round(pv_f2_imm, 2), "f3": round(pv_f3_imm, 2), "f1_pct": f1_i_pct, "f2_pct": f2_i_pct, "f3_pct": f3_i_pct},
+        "hint": fasce_hint,
+    }
 
     return {
         "generated_at": datetime.now(ROME_TZ).isoformat(timespec="seconds"),
@@ -1047,6 +1155,10 @@ def compute_dashboard(
         "summary": {
             "needs_setup": needs_setup,
             "ha_configured": ha_configured,
+            "regime_gse": regime_gse,
+            "usa_prezzo_reale_bolletta": usa_prezzo_reale,
+            "battery": battery_summary,
+            "fasce_arera": fasce_summary,
             "available_years": available_years,
             "compare_year": compare_year,
             "baseline_year": baseline_year,

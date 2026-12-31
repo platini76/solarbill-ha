@@ -37,7 +37,8 @@ GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha-addon"
 GITHUB_SPONSORS_URL = "https://github.com/sponsors/platini76"
 BMC_URL = "https://buymeacoffee.com/platini76"
 SPONSORS_BADGE_JSON = "https://img.shields.io/github/sponsors/platini76.json"
-_support_cache: dict[str, Any] = {"ts": 0.0, "sponsors_count": None}
+SPONSORS_LIST_JSON = "https://raw.githubusercontent.com/platini76/solarbill-ha-addon/main/sponsors.json"
+_support_cache: dict[str, Any] = {"ts": 0.0, "sponsors_count": None, "sponsors": []}
 
 
 def _labels(cfg: dict[str, Any]) -> tuple[str, str, str, str]:
@@ -108,27 +109,70 @@ async def handle_support(_request: web.Request) -> web.Response:
     now = time.monotonic()
     if _support_cache["ts"] == 0.0 or (now - _support_cache["ts"]) > 3600.0:
         count: int | None = _support_cache["sponsors_count"]
+        sponsors: list[dict[str, Any]] = list(_support_cache.get("sponsors") or [])
         try:
             timeout = aiohttp.ClientTimeout(total=5)
             async with aiohttp.ClientSession(timeout=timeout) as session:
-                async with session.get(SPONSORS_BADGE_JSON) as resp:
-                    if resp.status == 200:
-                        payload = await resp.json()
-                        raw_val = payload.get("value")
-                        if raw_val is not None:
-                            count = int(raw_val)
-                        elif str(payload.get("message", "")).isdigit():
-                            count = int(payload["message"])
-        except Exception as err:
-            _LOGGER.debug("Impossibile leggere conteggio GitHub Sponsors: %s", err)
+                try:
+                    async with session.get(SPONSORS_BADGE_JSON) as resp:
+                        if resp.status == 200:
+                            payload = await resp.json()
+                            raw_val = payload.get("value")
+                            if raw_val is not None:
+                                count = int(raw_val)
+                            elif str(payload.get("message", "")).isdigit():
+                                count = int(payload["message"])
+                except Exception as err:
+                    _LOGGER.debug("Impossibile leggere conteggio GitHub Sponsors: %s", err)
+                try:
+                    async with session.get(SPONSORS_LIST_JSON) as resp_l:
+                        if resp_l.status == 200:
+                            raw_txt = await resp_l.text()
+                            import json as _json
+                            data_l = _json.loads(raw_txt)
+                            if isinstance(data_l, dict) and isinstance(data_l.get("sponsors"), list):
+                                sponsors = data_l["sponsors"]
+                except Exception as err:
+                    _LOGGER.debug("Impossibile leggere sponsors.json: %s", err)
+        except Exception:
+            pass
+        if count is None and sponsors:
+            count = len(sponsors)
+        elif count is not None and len(sponsors) > count:
+            count = len(sponsors)
         _support_cache["ts"] = now
         _support_cache["sponsors_count"] = count
+        _support_cache["sponsors"] = sponsors
     return web.json_response({
         "github_repo": GITHUB_REPO_URL,
         "github_sponsors_url": GITHUB_SPONSORS_URL,
         "bmc_url": BMC_URL,
         "sponsors_count": _support_cache["sponsors_count"],
+        "sponsors": _support_cache.get("sponsors", []),
     })
+
+
+async def handle_backup(_request: web.Request) -> web.Response:
+    import json as _json
+    stamp = datetime.now().strftime("%Y%m%d")
+    body = _json.dumps(store.data, ensure_ascii=False, indent=2).encode("utf-8")
+    return web.Response(
+        body=body,
+        headers={
+            "Content-Type": "application/json; charset=utf-8",
+            "Content-Disposition": f'attachment; filename="solarbill_backup_{stamp}.json"',
+        },
+    )
+
+
+async def handle_restore(request: web.Request) -> web.Response:
+    try:
+        body = await request.json()
+        store.replace_all(body)
+        payload = await build_payload(force_refresh=True)
+        return web.json_response({"ok": True, "dashboard": payload})
+    except Exception as err:
+        return web.json_response({"error": str(err)}, status=400)
 
 
 async def handle_upload(request: web.Request) -> web.Response:
@@ -458,6 +502,8 @@ def create_app() -> web.Application:
     app.router.add_get("/api/data", handle_data)
     app.router.add_get("/api/ha/entities", handle_ha_entities)
     app.router.add_get("/api/support", handle_support)
+    app.router.add_get("/api/backup", handle_backup)
+    app.router.add_post("/api/restore", handle_restore)
     app.router.add_post("/api/upload", handle_upload)
     app.router.add_post("/api/month", handle_month)
     app.router.add_post("/api/config", handle_config)

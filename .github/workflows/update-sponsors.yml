@@ -1,0 +1,97 @@
+name: Update Public Sponsors
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sync public GitHub Sponsors into sponsors.json
+        env:
+          SPONSORS_TOKEN: ${{ secrets.SPONSORS_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, urllib.request
+
+          path = "sponsors.json"
+          existing = {"updated_at": datetime.date.today().isoformat(), "sponsors": []}
+          if os.path.exists(path):
+              with open(path, "r", encoding="utf-8") as f:
+                  existing = json.load(f)
+
+          # Preserve manual non-GitHub entries (e.g. Buy Me a Coffee supporters)
+          manual = [s for s in existing.get("sponsors", []) if s.get("platform") != "github"]
+          token = os.environ.get("SPONSORS_TOKEN", "").strip()
+          if not token:
+              print("SPONSORS_TOKEN not configured; skipping GitHub Sponsors GraphQL sync.")
+              raise SystemExit(0)
+
+          query = """
+          query {
+            user(login: "platini76") {
+              sponsorshipsAsMaintainer(first: 100, includePrivate: false) {
+                nodes {
+                  sponsorEntity {
+                    ... on User { login name avatarUrl url }
+                    ... on Organization { login name avatarUrl url }
+                  }
+                }
+              }
+            }
+          }
+          """
+          req = urllib.request.Request(
+              "https://api.github.com/graphql",
+              data=json.dumps({"query": query}).encode(),
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json",
+                  "User-Agent": "solarbill-sponsors-sync",
+              },
+          )
+          resp = json.loads(urllib.request.urlopen(req, timeout=15).read())
+          nodes = (
+              resp.get("data", {})
+              .get("user", {})
+              .get("sponsorshipsAsMaintainer", {})
+              .get("nodes", [])
+          )
+          gh_sponsors = []
+          for n in nodes:
+              ent = n.get("sponsorEntity") or {}
+              if ent.get("login"):
+                  gh_sponsors.append({
+                      "name": ent.get("name") or ent["login"],
+                      "login": ent["login"],
+                      "avatar": ent.get("avatarUrl") or "",
+                      "url": ent.get("url") or f"https://github.com/{ent['login']}",
+                      "platform": "github",
+                  })
+
+          out = {
+              "updated_at": datetime.date.today().isoformat(),
+              "sponsors": gh_sponsors + manual,
+          }
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(out, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          print(f"Synced {len(gh_sponsors)} GitHub sponsors + {len(manual)} manual supporters.")
+          PY
+      - name: Commit changes if updated
+        run: |
+          if [ -n "$(git status --porcelain sponsors.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add sponsors.json
+            git commit -m "chore: sync public sponsors list"
+            git push
+          else
+            echo "No changes to sponsors.json."
+          fi

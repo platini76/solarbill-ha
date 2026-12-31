@@ -1,4 +1,4 @@
-# SolarBill (`v2.0.0-beta.3`) — Documentazione
+# SolarBill (`v2.0.0-beta.4`) — Documentazione
 
 **SolarBill** è un'App (Add-on) isolata per **Home Assistant OS** che confronta in **sola lettura** le statistiche energetiche di Home Assistant con:
 
@@ -10,10 +10,11 @@
 
 1. Apri **SolarBill** dalla barra laterale di Home Assistant.
 2. Vai su **Impostazioni & Impianto**:
-   - compila anagrafica impianto, POD (usato come protezione anti-errore sui PDF), kWp, accumulo e data di attivazione;
+   - compila anagrafica impianto, POD (usato come protezione anti-errore sui PDF), regime **GSE (`RID` / `SSP` / `CER`)**, kWp, accumulo, costo opzionale batteria e data di attivazione;
    - personalizza le etichette (*Fornitore*, *Distributore*, *Meter*, *Inverter*, *Bonus / Contributo*);
-   - seleziona i tuoi sensori energia/costo di Home Assistant dal menu a tendina e premi **Salva sensori HA**.
+   - seleziona i tuoi sensori energia/costo/PUN di Home Assistant dal menu a tendina e premi **Salva sensori HA**.
 3. Carica CSV distributore, PDF bollette e CSV GSE dalla scheda **Carica File**.
+4. Dalla barra in alto puoi esportare il **CSV** o usare **Stampa / PDF**; in fondo a **Impostazioni** trovi **Backup & Ripristino JSON**.
 
 ## Privacy e isolamento
 
@@ -22,6 +23,7 @@
 
 ## Supporta il progetto
 
+- **Comunità Energetica (CER Carbon Zero):** https://carbonzero.musicae.info/
 - **GitHub Sponsors:** https://github.com/sponsors/platini76
 - **Buy Me a Coffee:** https://buymeacoffee.com/platini76
 - **Repository e guida completa:** https://github.com/platini76/solarbill-ha-addon

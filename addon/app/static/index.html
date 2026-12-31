@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SolarBill — Bilancio Fotovoltaico</title>
-  <link rel="stylesheet" href="./static/styles.css?v=2.0.0-beta.3" />
+  <link rel="stylesheet" href="./static/styles.css?v=2.0.0-beta.4" />
 </head>
 <body>
   <div id="app">
@@ -23,6 +23,7 @@
       </div>
       <div class="topbar-actions">
         <span id="ha-badge" class="badge badge-warn hidden" title="Stato connessione sola lettura verso Home Assistant">HA offline</span>
+        <button id="btn-print" class="btn btn-secondary" title="Stampa o salva report PDF">Stampa / PDF</button>
         <button id="btn-export" class="btn btn-secondary" title="Esporta CSV compatibile con Numbers ed Excel">Esporta CSV</button>
         <button id="btn-theme" class="btn btn-icon" title="Cambia tema chiaro/scuro">◐</button>
       </div>
@@ -57,9 +58,15 @@
           </svg>
           <span>Buy Me a Coffee</span>
         </a>
+        <button type="button" id="btn-sponsors-wall" class="support-btn support-btn-wall" title="Visualizza la bacheca di ringraziamento agli sponsor pubblici">
+          <span>Grazie agli Sponsor</span>
+        </button>
+        <a id="btn-cer-carbonzero" class="support-btn support-btn-cer" href="https://carbonzero.musicae.info/" target="_blank" rel="noopener noreferrer" title="Scopri come iscriverti alla Comunità Energetica Rinnovabile CER Carbon Zero">
+          <span>🌱 CER Carbon Zero</span>
+        </a>
       </div>
       <div class="footer-note">
-        SolarBill v2.0.0-beta.3 · Modulo isolato (solo lettura su Home Assistant). Tutti i dati restano nel file locale dedicato dell'App.
+        SolarBill v2.0.0-beta.4 · Modulo isolato (solo lettura su Home Assistant). Tutti i dati restano nel file locale dedicato dell'App.
       </div>
     </footer>
   </div>
@@ -130,8 +137,25 @@
     </div>
   </div>
 
+  <!-- Modale bacheca sponsor pubblici -->
+  <div id="sponsors-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-sponsors="1"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Grazie agli Sponsor</h2>
+        <button class="btn btn-icon" data-close-sponsors="1">✕</button>
+      </div>
+      <div id="sponsors-wall-body">
+        <p class="dim">Caricamento elenco sponsor pubblici…</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-sponsors="1">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
 
-  <script src="./static/app.js?v=2.0.0-beta.3"></script>
+  <script src="./static/app.js?v=2.0.0-beta.4"></script>
 </body>
 </html>

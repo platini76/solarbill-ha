@@ -2,6 +2,7 @@
 seed_data.json
 seed_*.json
 *.json
+!sponsors.json
 *.csv
 *.pdf
 *.PDF
