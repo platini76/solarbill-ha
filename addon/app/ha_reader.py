@@ -25,9 +25,10 @@ STAT_KEYS: tuple[str, ...] = (
     "tesla_batt_in",
     "tesla_batt_out",
     "ha_pun_eur_kwh",
+    "ha_pzo_eur_kwh",
 )
 
-MEAN_STAT_KEYS: frozenset[str] = frozenset({"ha_pun_eur_kwh"})
+MEAN_STAT_KEYS: frozenset[str] = frozenset({"ha_pun_eur_kwh", "ha_pzo_eur_kwh"})
 
 CACHE_TTL_SECONDS = 60.0
 
@@ -100,8 +101,9 @@ class HAStatsClient:
             unit = str(attrs.get("unit_of_measurement") or "")
             sc = str(attrs.get("state_class") or "").lower()
             unit_l = unit.lower()
-            is_price = ("/kwh" in unit_l or "/mwh" in unit_l or "pun" in eid.lower()) and (
-                "eur" in unit_l or "€" in unit_l or "pun" in eid.lower()
+            is_price = (
+                ("/kwh" in unit_l or "/mwh" in unit_l)
+                and ("eur" in unit_l or "€" in unit_l or "cent" in unit_l)
             )
             if (
                 dc in ("energy", "monetary")

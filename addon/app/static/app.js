@@ -35,7 +35,8 @@
     { group: "Inverter & Batteria (opzionali)", key: "tesla_home", label: "Consumo casa (kWh)", filter: "energy" },
     { group: "Inverter & Batteria (opzionali)", key: "tesla_batt_in", label: "Batteria caricata (kWh)", filter: "energy" },
     { group: "Inverter & Batteria (opzionali)", key: "tesla_batt_out", label: "Batteria scaricata (kWh)", filter: "energy" },
-    { group: "Prezzo energia (opzionale)", key: "ha_pun_eur_kwh", label: "Prezzo PUN / Zonale (€/kWh o €/MWh)", filter: "price" },
+    { group: "Prezzo energia (opzionale)", key: "ha_pun_eur_kwh", label: "PUN orario / acquisto (€/kWh o €/MWh)", filter: "price" },
+    { group: "Prezzo energia (opzionale)", key: "ha_pzo_eur_kwh", label: "Prezzo Zonale GSE / vendita (€/kWh o €/MWh)", filter: "price" },
   ];
 
   function getLabels() {
@@ -397,7 +398,9 @@
     const regGse = s.regime_gse || cfg.regime_gse || "RID";
     const gseLbl = regGse === "SSP" ? "GSE SSP" : (regGse === "CER" ? "GSE RID + CER" : "GSE RID");
     const batt = s.battery || {};
-    const useRealAc = !!cfg.usa_prezzo_reale_bolletta;
+    const useRealAc = cfg.usa_prezzo_reale_bolletta !== false;
+    const useAdaptGse = cfg.usa_stima_gse_adattiva !== false;
+    const ph = s.price_hints || {};
     const cer = s.cer_carbonzero || {};
     const cerDismissed = (() => {
       try { return localStorage.getItem("solarbill_cer_banner_dismissed") === "1"; } catch (_) { return false; }
@@ -489,12 +492,12 @@
         <div class="kpi-card c-green">
           <div class="kpi-label">Risparmio consumi evitati</div>
           <div class="kpi-value kpi-green">${fmtEur(s.pv_risparmio_ac_eur, 0)}</div>
-          <div class="kpi-sub">${useRealAc ? `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh · Prezzo reale bolletta (mese per mese)` : `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh × €${fmtNum(cfg.tariffa_autoconsumo_eur_kwh, 2)}`}${(!useRealAc && s.pv_prezzo_marg_medio_kwh) ? `<br/>Media bollette: ~${fmtNum(s.pv_prezzo_marg_medio_kwh, 3)} €/kWh (attiva opzione sotto per mese/mese)` : ""}</div>
+          <div class="kpi-sub">${useRealAc ? `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh · Prezzo reale mese/mese (bolletta${ph.ac_spread_eur_kwh != null ? ` + PUN/oneri +€${fmtNum(ph.ac_spread_eur_kwh, 3)}` : ""})` : `${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh × €${fmtNum(cfg.tariffa_autoconsumo_eur_kwh, 2)}`}${(!useRealAc && s.pv_prezzo_marg_medio_kwh) ? `<br/>Media bollette: ~${fmtNum(s.pv_prezzo_marg_medio_kwh, 3)} €/kWh (attiva adattivo sotto)` : ""}</div>
         </div>
         <div class="kpi-card c-purple">
           <div class="kpi-label">Incasso energia venduta (${esc(gseLbl)})</div>
           <div class="kpi-value kpi-purple">${fmtEur(s.pv_gse_totale_eur, 0)}</div>
-          <div class="kpi-sub">Conf. ${fmtEur(s.pv_gse_rid_reale_eur, 0)} (−${fmtEur(s.pv_gse_costi_annuali_eur, 2)} fee) · Stima ${fmtEur(s.pv_gse_rid_stime_eur, 0)}</div>
+          <div class="kpi-sub">Conf. ${fmtEur(s.pv_gse_rid_reale_eur, 0)} (−${fmtEur(s.pv_gse_costi_annuali_eur, 2)} fee) · Stima ${fmtEur(s.pv_gse_rid_stime_eur, 0)}${useAdaptGse ? " (adattiva)" : ""}</div>
         </div>
         <div class="kpi-card c-amber">
           <div class="kpi-label">Bollette ${esc(forn)} (era FV · netto RAI)</div>
@@ -657,10 +660,12 @@
               <input type="number" step="1" id="cfg-det-anni" value="${cfg.detrazione_anni}" />
             </label>
             <label>Valore autoconsumo (€/kWh)
-              <input type="number" step="0.01" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
+              <input type="number" step="0.001" id="cfg-ac" value="${cfg.tariffa_autoconsumo_eur_kwh}" />
+              ${ph.last_bill_price ? `<span class="param-hint">Ultima bolletta (${fmtMonth(ph.last_bill_ym)}): <button type="button" class="param-hint-btn" data-apply-input="cfg-ac" data-apply-val="${ph.last_bill_price.toFixed(3)}">${fmtNum(ph.last_bill_price, 3)} €/kWh</button></span>` : ""}
             </label>
             <label>Stima GSE mancanti (€/kWh)
-              <input type="number" step="0.005" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
+              <input type="number" step="0.001" id="cfg-gse-est" value="${cfg.prezzo_gse_stima_eur_kwh}" />
+              ${(ph.last_gse_price || ph.latest_pzo_price) ? `<span class="param-hint">${ph.last_gse_price ? `Ultimo GSE (${fmtMonth(ph.last_gse_ym)}): <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.last_gse_price.toFixed(3)}">${fmtNum(ph.last_gse_price, 3)}</button>` : ""}${ph.avg_gse_price ? ` · Media: <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.avg_gse_price.toFixed(3)}">${fmtNum(ph.avg_gse_price, 3)}</button>` : ""}${ph.latest_pzo_price ? ` · PZO: <button type="button" class="param-hint-btn" data-apply-input="cfg-gse-est" data-apply-val="${ph.latest_pzo_price.toFixed(3)}">${fmtNum(ph.latest_pzo_price, 3)}</button>` : ""}</span>` : ""}
             </label>
             <label>Costo annuale GSE (€)
               <input type="number" step="0.01" id="cfg-gse-fee" value="${cfg.costo_annuale_gse_eur}" />
@@ -671,8 +676,12 @@
           </div>
           <div class="sim-toggles">
             <label class="checkbox-label">
-              <input type="checkbox" id="cfg-use-real-ac" ${cfg.usa_prezzo_reale_bolletta ? "checked" : ""} />
-              <span>Usa prezzo marginale reale della bolletta (<b>mese per mese / bimestre</b>, fallback tariffa fissa)</span>
+              <input type="checkbox" id="cfg-use-real-ac" ${useRealAc ? "checked" : ""} />
+              <span>Autoconsumo adattivo mese/mese (<b>bolletta reale → PUN + oneri → fallback</b>)</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="cfg-use-adapt-gse" ${useAdaptGse ? "checked" : ""} />
+              <span>Stima GSE adattiva mese/mese (<b>compenso orario HA → Prezzo Zonale/PUN → ultimo GSE</b>)</span>
             </label>
             <label class="checkbox-label">
               <input type="checkbox" id="cfg-cer" ${cfg.includi_cer ? "checked" : ""} />
@@ -827,10 +836,10 @@
                     <td class="dim">${fmtNum(teI(m), 1)}</td>
                     <td class="${di !== null ? "pos" : "dim"}">${di !== null ? fmtSigned(di, 1) : "—"}</td>
                     <td class="grp-gse" title="${m.gse_picco_kw ? `Picco immesso: ${fmtNum(m.gse_picco_kw, 3)} kW · Acq: ${esc(m.gse_data_acquisizione)}` : ""}">${fmtNum(m.gse_energia_netta, 1)}${(m.gse_stato_misura || "").toLowerCase() === "assente" ? ' <span class="badge badge-warn" style="font-size:9px;padding:1px 5px">Assente</span>' : ""}</td>
-                    <td class="${m.gse_rid_estimated ? "est" : ""}" title="${m.gse_rid_estimated ? `Stimato (${esc(m.gse_est_source || "stima fissa")})` : (m.gse_data_valuta ? `Pag. ${esc(m.gse_data_valuta)} · Doc ${esc(m.gse_numero_documento)} (${esc(m.gse_stato_pagamento)})` : "")}">${m.gse_rid_eur !== null ? fmtEur(m.gse_rid_eur) : "—"}${m.gse_costo_annuale_eur ? `<div class="neg" style="font-size:10px">-${fmtEur(m.gse_costo_annuale_eur)}</div>` : (m.gse_data_valuta ? `<div class="dim" style="font-size:10px">${esc(m.gse_data_valuta)}</div>` : (m.gse_rid_estimated && m.gse_est_source === "PUN HA" ? `<div class="dim" style="font-size:9.5px">PUN HA</div>` : ""))}</td>
+                    <td class="${m.gse_rid_estimated ? "est" : ""}" title="${m.gse_rid_estimated ? `Stimato via ${esc(m.gse_est_source || "stima fissa")}: ${m.gse_euro_kwh !== null ? `${fmtNum(m.gse_euro_kwh, 4)} €/kWh` : "—"}` : (m.gse_data_valuta ? `Pag. ${esc(m.gse_data_valuta)} · Doc ${esc(m.gse_numero_documento)} (${esc(m.gse_stato_pagamento)})` : "")}">${m.gse_rid_eur !== null ? fmtEur(m.gse_rid_eur) : "—"}${m.gse_costo_annuale_eur ? `<div class="neg" style="font-size:10px">-${fmtEur(m.gse_costo_annuale_eur)}</div>` : (m.gse_data_valuta ? `<div class="dim" style="font-size:10px">${esc(m.gse_data_valuta)}</div>` : (m.gse_rid_estimated && m.gse_est_source && m.gse_est_source !== "stima fissa" ? `<div class="dim" style="font-size:9.5px">${esc(m.gse_est_source)}</div>` : ""))}</td>
                     <td class="dim">${m.gse_euro_kwh !== null ? fmtNum(m.gse_euro_kwh, 3) : "—"}</td>
                     <td class="dim">${fmtEur(m.ha_comp_eur, 0)}</td>
-                    <td class="grp-ben" title="${m.tariffa_ac_eff_eur_kwh ? `€${fmtNum(m.tariffa_ac_eff_eur_kwh, 3)}/kWh (${esc(m.tariffa_ac_source || "fissa")})` : ""}">${m.risparmio_autoconsumo_eur ? fmtEur(m.risparmio_autoconsumo_eur, 0) : '<span class="dim">—</span>'}</td>
+                    <td class="grp-ben" title="${m.tariffa_ac_eff_eur_kwh ? `${fmtNum(m.autoconsumo_kwh, 0)} kWh × €${fmtNum(m.tariffa_ac_eff_eur_kwh, 4)}/kWh (${esc(m.tariffa_ac_source || "fissa")})` : ""}">${m.risparmio_autoconsumo_eur ? fmtEur(m.risparmio_autoconsumo_eur, 0) : '<span class="dim">—</span>'}${m.tariffa_ac_source && m.tariffa_ac_source !== "fissa" ? `<div class="dim" style="font-size:9.5px">${esc(m.tariffa_ac_source)}</div>` : ""}</td>
                     <td class="${m.beneficio_totale_eur > 0 ? "pos" : "dim"}"><b>${fmtEur(m.beneficio_totale_eur, 0)}</b></td>
                     <td><button class="btn btn-sm" data-edit-month="${m.month}">Modifica</button></td>
                   </tr>`;
@@ -1446,6 +1455,7 @@
             costo_annuale_gse_eur: document.getElementById("cfg-gse-fee").value,
             includi_cer: document.getElementById("cfg-cer").checked,
             usa_prezzo_reale_bolletta: document.getElementById("cfg-use-real-ac").checked,
+            usa_stima_gse_adattiva: document.getElementById("cfg-use-adapt-gse").checked,
           });
           state.data = res.dashboard;
           updateHeader();
@@ -1493,6 +1503,17 @@
         }
       });
     }
+
+    document.querySelectorAll("[data-apply-input]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const el = document.getElementById(btn.dataset.applyInput);
+        if (el) {
+          el.value = btn.dataset.applyVal;
+          el.focus();
+          showToast(`Valore ${btn.dataset.applyVal} €/kWh inserito — premi Ricalcola per salvare`);
+        }
+      });
+    });
 
     const btnRelEnt = document.getElementById("btn-reload-entities");
     if (btnRelEnt) {

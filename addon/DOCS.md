@@ -1,4 +1,4 @@
-# SolarBill (`v2.0.0-beta.9`) — Documentazione
+# SolarBill (`v2.0.0-beta.10`) — Documentazione
 
 **SolarBill** è un'App (Add-on) isolata per **Home Assistant OS** che confronta in **sola lettura** le statistiche energetiche di Home Assistant con:
 

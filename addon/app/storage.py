@@ -22,6 +22,7 @@ HA_ENTITY_KEYS = (
     "tesla_batt_in",
     "tesla_batt_out",
     "ha_pun_eur_kwh",
+    "ha_pzo_eur_kwh",
 )
 
 DEFAULT_HA_ENTITIES: dict[str, str] = {k: "" for k in HA_ENTITY_KEYS}
@@ -54,7 +55,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "prezzo_gse_stima_eur_kwh": 0.125,
     "includi_cer": False,
     "regime_gse": "RID",
-    "usa_prezzo_reale_bolletta": False,
+    "usa_prezzo_reale_bolletta": True,
+    "usa_stima_gse_adattiva": True,
     "costo_batteria_eur": 0.0,
     "costo_batteria_incluso": True,
     "mostra_stats_maintainer": False,
@@ -126,6 +128,7 @@ CONFIG_ALLOWED_FIELDS = {
     "includi_cer": "bool",
     "regime_gse": "str",
     "usa_prezzo_reale_bolletta": "bool",
+    "usa_stima_gse_adattiva": "bool",
     "costo_batteria_eur": "float",
     "costo_batteria_incluso": "bool",
     "mostra_stats_maintainer": "bool",

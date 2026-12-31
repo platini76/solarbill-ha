@@ -580,7 +580,8 @@ def compute_dashboard(
     if regime_gse not in ("RID", "SSP", "CER"):
         regime_gse = "RID"
     includi_cer = bool(cfg.get("includi_cer", False)) or (regime_gse == "CER")
-    usa_prezzo_reale = bool(cfg.get("usa_prezzo_reale_bolletta", False))
+    usa_prezzo_reale = bool(cfg.get("usa_prezzo_reale_bolletta", True))
+    usa_stima_gse_adattiva = bool(cfg.get("usa_stima_gse_adattiva", True))
     costo_batteria_eur = float(cfg.get("costo_batteria_eur") or 0.0)
     costo_batteria_incluso = bool(cfg.get("costo_batteria_incluso", True))
     batteria_kwh = float(cfg.get("batteria_kwh") or 0.0)
@@ -603,6 +604,103 @@ def compute_dashboard(
                 prev_ym_m = months_list[idx_m - 1]
                 if prev_ym_m not in monthly_bill_price:
                     monthly_bill_price[prev_ym_m] = (float(pm_val), "bimestre")
+
+    # Precompute per-month HA market signals (PUN, Prezzo Zonale, hourly-weighted cost/compensation)
+    monthly_ha_pun: dict[str, float] = {}
+    monthly_ha_pzo: dict[str, float] = {}
+    monthly_ha_cost_unit: dict[str, float] = {}
+    monthly_ha_comp_unit: dict[str, float] = {}
+    for ym_m in months_list:
+        p_vals = [float(v) for d, v in ha_daily.get("ha_pun_eur_kwh", {}).items() if d.startswith(ym_m) and v is not None and float(v) > 0]
+        if p_vals:
+            monthly_ha_pun[ym_m] = sum(p_vals) / len(p_vals)
+        z_vals = [float(v) for d, v in ha_daily.get("ha_pzo_eur_kwh", {}).items() if d.startswith(ym_m) and v is not None and float(v) > 0]
+        if z_vals:
+            monthly_ha_pzo[ym_m] = sum(z_vals) / len(z_vals)
+        c_eur = sum(float(v) for d, v in ha_daily.get("shelly_cost_eur", {}).items() if d.startswith(ym_m) and v is not None)
+        p_kwh = sum(float(v) for d, v in ha_daily.get("shelly_prelievo", {}).items() if d.startswith(ym_m) and v is not None)
+        if p_kwh >= 5.0 and c_eur > 0:
+            cu = c_eur / p_kwh
+            if 0.04 <= cu <= 0.85:
+                monthly_ha_cost_unit[ym_m] = cu
+        cp_eur = sum(float(v) for d, v in ha_daily.get("shelly_comp_eur", {}).items() if d.startswith(ym_m) and v is not None)
+        i_kwh = sum(float(v) for d, v in ha_daily.get("shelly_immissione", {}).items() if d.startswith(ym_m) and v is not None)
+        if i_kwh >= 5.0 and cp_eur > 0:
+            cpu = cp_eur / i_kwh
+            if 0.02 <= cpu <= 0.60:
+                monthly_ha_comp_unit[ym_m] = cpu
+
+    # Auto-calibrate spreads & ratios from the user's OWN real historical months
+    ac_spread_samples: list[float] = []
+    for ym_m, (b_px, _b_src) in monthly_bill_price.items():
+        base_pun = monthly_ha_pun.get(ym_m) or monthly_ha_cost_unit.get(ym_m)
+        if base_pun is not None and b_px > base_pun:
+            ac_spread_samples.append(b_px - base_pun)
+    ac_spread_eur_kwh: float | None = None
+    if ac_spread_samples:
+        ac_spread_samples.sort()
+        mid = len(ac_spread_samples) // 2
+        med = (ac_spread_samples[mid] if len(ac_spread_samples) % 2 == 1
+               else (ac_spread_samples[mid - 1] + ac_spread_samples[mid]) / 2.0)
+        ac_spread_eur_kwh = max(0.04, min(0.30, med))
+
+    gse_comp_ratios: list[float] = []
+    gse_pzo_ratios: list[float] = []
+    gse_paid_prices: list[tuple[str, float]] = []
+    for ym_m in months_list:
+        if ym_m < activation_ym:
+            continue
+        man_m = manual_monthly.get(ym_m, {})
+        g_raw = man_m.get("gse_rid_eur")
+        if g_raw is None or float(g_raw) <= 0:
+            continue
+        gn = man_m.get("gse_energia_netta")
+        if gn is None or float(gn) <= 0:
+            a_days = [float(v["immissione"]) for d, v in asm_daily.items() if d.startswith(ym_m) and v.get("immissione") is not None]
+            gn = sum(a_days) if a_days else None
+        if gn is None or float(gn) <= 0:
+            continue
+        g_px = float(g_raw) / float(gn)
+        gse_paid_prices.append((ym_m, g_px))
+        if ym_m in monthly_ha_comp_unit and monthly_ha_comp_unit[ym_m] > 0:
+            gse_comp_ratios.append(g_px / monthly_ha_comp_unit[ym_m])
+        if ym_m in monthly_ha_pzo and monthly_ha_pzo[ym_m] > 0:
+            gse_pzo_ratios.append(g_px / monthly_ha_pzo[ym_m])
+
+    gse_comp_ratio = (
+        max(0.95, min(1.12, sum(gse_comp_ratios) / len(gse_comp_ratios)))
+        if gse_comp_ratios
+        else 1.052
+    )
+    gse_pzo_ratio = (
+        max(0.90, min(1.15, sum(gse_pzo_ratios) / len(gse_pzo_ratios)))
+        if gse_pzo_ratios
+        else 1.052
+    )
+
+    last_bill_ym = max(monthly_bill_price.keys()) if monthly_bill_price else ""
+    last_bill_price = monthly_bill_price[last_bill_ym][0] if last_bill_ym else None
+    last_gse_ym, last_gse_price = gse_paid_prices[-1] if gse_paid_prices else ("", None)
+    avg_gse_price = (sum(p for _, p in gse_paid_prices) / len(gse_paid_prices)) if gse_paid_prices else None
+    latest_pun_ym = max(monthly_ha_pun.keys()) if monthly_ha_pun else ""
+    latest_pun_price = monthly_ha_pun[latest_pun_ym] if latest_pun_ym else None
+    latest_pzo_ym = max(monthly_ha_pzo.keys()) if monthly_ha_pzo else ""
+    latest_pzo_price = monthly_ha_pzo[latest_pzo_ym] if latest_pzo_ym else None
+
+    price_hints = {
+        "last_bill_price": _r(last_bill_price, 4),
+        "last_bill_ym": last_bill_ym,
+        "ac_spread_eur_kwh": _r(ac_spread_eur_kwh, 4),
+        "last_gse_price": _r(last_gse_price, 4),
+        "last_gse_ym": last_gse_ym,
+        "avg_gse_price": _r(avg_gse_price, 4),
+        "gse_comp_ratio": _r(gse_comp_ratio, 4),
+        "gse_pzo_ratio": _r(gse_pzo_ratio, 4),
+        "latest_pun_price": _r(latest_pun_price, 4),
+        "latest_pun_ym": latest_pun_ym,
+        "latest_pzo_price": _r(latest_pzo_price, 4),
+        "latest_pzo_ym": latest_pzo_ym,
+    }
 
     ha_keys = list(ha_daily.keys())
     months_out: list[dict[str, Any]] = []
@@ -757,9 +855,25 @@ def compute_dashboard(
 
         gse_rid_est = False
         gse_est_source = ""
-        pun_vals = [v for d, v in ha_daily.get("ha_pun_eur_kwh", {}).items() if d.startswith(ym) and v > 0]
-        gse_est_m_price = (sum(pun_vals) / len(pun_vals)) if pun_vals else gse_est_price
-        gse_est_m_src = "PUN HA" if pun_vals else "stima fissa"
+        if usa_stima_gse_adattiva:
+            if ym in monthly_ha_comp_unit:
+                gse_est_m_price = monthly_ha_comp_unit[ym] * gse_comp_ratio
+                gse_est_m_src = "compenso orario HA"
+            elif ym in monthly_ha_pzo:
+                gse_est_m_price = monthly_ha_pzo[ym] * gse_pzo_ratio
+                gse_est_m_src = "Prezzo Zonale HA"
+            elif ym in monthly_ha_pun:
+                gse_est_m_price = monthly_ha_pun[ym]
+                gse_est_m_src = "PUN HA"
+            elif last_gse_price is not None:
+                gse_est_m_price = last_gse_price
+                gse_est_m_src = f"ultimo GSE ({last_gse_ym})"
+            else:
+                gse_est_m_price = gse_est_price
+                gse_est_m_src = "stima fissa"
+        else:
+            gse_est_m_price = gse_est_price
+            gse_est_m_src = "stima fissa"
         gse_rid_eur: float | None = gse_rid_raw
         if gse_rid_eur is None and is_pv_era and (asm_imm or ha_full.get("shelly_immissione")):
             base_exp = asm_imm if asm_imm is not None else (ha_full.get("shelly_immissione") or 0.0)
@@ -773,9 +887,22 @@ def compute_dashboard(
             else None
         )
 
-        # Strict monthly (or bimestral) bill marginal price when usa_prezzo_reale is enabled
-        if usa_prezzo_reale and ym in monthly_bill_price:
-            tariffa_ac_eff, tariffa_ac_src = monthly_bill_price[ym]
+        # Adaptive monthly self-consumption tariff: exact bill -> monthly PUN + calibrated spread -> nearest real bill -> fixed
+        if usa_prezzo_reale:
+            if ym in monthly_bill_price:
+                tariffa_ac_eff, tariffa_ac_src = monthly_bill_price[ym]
+            else:
+                pun_ref = monthly_ha_pun.get(ym) or monthly_ha_cost_unit.get(ym)
+                if pun_ref is not None and ac_spread_eur_kwh is not None:
+                    tariffa_ac_eff = round(pun_ref + ac_spread_eur_kwh, 4)
+                    tariffa_ac_src = "PUN + oneri bolletta"
+                elif last_bill_price is not None:
+                    prior_bills = [k for k in monthly_bill_price if k <= ym]
+                    ref_ym = max(prior_bills) if prior_bills else last_bill_ym
+                    tariffa_ac_eff = monthly_bill_price[ref_ym][0]
+                    tariffa_ac_src = f"bolletta {ref_ym}"
+                else:
+                    tariffa_ac_eff, tariffa_ac_src = tariffa_ac, "fissa"
         else:
             tariffa_ac_eff, tariffa_ac_src = tariffa_ac, "fissa"
 
@@ -1299,6 +1426,8 @@ def compute_dashboard(
             "ha_configured": ha_configured,
             "regime_gse": regime_gse,
             "usa_prezzo_reale_bolletta": usa_prezzo_reale,
+            "usa_stima_gse_adattiva": usa_stima_gse_adattiva,
+            "price_hints": price_hints,
             "cer_carbonzero": cer_carbonzero,
             "battery": battery_summary,
             "fasce_arera": fasce_summary,
