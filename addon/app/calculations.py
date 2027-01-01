@@ -1544,8 +1544,10 @@ def compute_dashboard(
     pv_autosufficienza = (pv_autoconsumo_kwh / pv_tot_need * 100.0) if pv_tot_need > 0 else 0.0
 
     # Smart Pre-FV vs PV-era matched-month grid import comparison (never breaks on Jan 1)
+    # Prefer strictly earlier calendar years (< activation year) to avoid partial/test activation months
     pre_pv_by_cal_month: dict[int, tuple[str, float]] = {}
-    pre_pv_years: set[str] = set()
+    pre_pv_by_cal_month_fallback: dict[int, tuple[str, float]] = {}
+    act_yr_str = activation_ym[:4]
     for m in months_out:
         if m["month"] >= activation_ym:
             continue
@@ -1554,9 +1556,12 @@ def compute_dashboard(
             continue
         m_num_c = int(m["month"][5:7])
         yr_c = m["month"][:4]
-        pre_pv_by_cal_month[m_num_c] = (yr_c, float(mp))
-        pre_pv_years.add(yr_c)
-    pre_pv_year = max(pre_pv_years) if pre_pv_years else None
+        pre_pv_by_cal_month_fallback[m_num_c] = (yr_c, float(mp))
+        if yr_c < act_yr_str:
+            pre_pv_by_cal_month[m_num_c] = (yr_c, float(mp))
+    for k_m, v_m in pre_pv_by_cal_month_fallback.items():
+        if k_m not in pre_pv_by_cal_month:
+            pre_pv_by_cal_month[k_m] = v_m
 
     recent_pv_candidates = [
         m for m in pv_rows
@@ -1564,22 +1569,26 @@ def compute_dashboard(
             m["month"] == today_str[:7]
             and today_date.day < 5
             and m["month"] != activation_ym
-            and (m["asm_prelievo"] is None or m["asm_prelievo"] <= 0.01)
-            and (m["shelly_prelievo_full"] is None or m["shelly_prelievo_full"] <= 0.01)
-            and (m["tesla_solar"] is None or m["tesla_solar"] <= 0.01)
         )
     ][-12:]
 
     matched_pv_prel = 0.0
     matched_pre_pv_prel = 0.0
-    matched_months = 0
+    matched_pre_years: list[str] = []
     for m in recent_pv_candidates:
         mp_pv = m["asm_prelievo"] if m["asm_prelievo"] is not None else m["shelly_prelievo_full"]
         m_num_c = int(m["month"][5:7])
         if mp_pv is not None and m_num_c in pre_pv_by_cal_month:
+            yr_ref, pre_val = pre_pv_by_cal_month[m_num_c]
             matched_pv_prel += float(mp_pv)
-            matched_pre_pv_prel += pre_pv_by_cal_month[m_num_c][1]
-            matched_months += 1
+            matched_pre_pv_prel += pre_val
+            matched_pre_years.append(yr_ref)
+    matched_months = len(matched_pre_years)
+    pre_pv_year = (
+        max(set(matched_pre_years), key=lambda y: (matched_pre_years.count(y), y))
+        if matched_pre_years
+        else (max(v[0] for v in pre_pv_by_cal_month.values()) if pre_pv_by_cal_month else None)
+    )
 
     if matched_months > 0 and matched_pre_pv_prel > 0:
         eff_baseline_year = pre_pv_year
