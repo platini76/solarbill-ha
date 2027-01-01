@@ -1,13 +1,29 @@
 (() => {
   "use strict";
 
+  function loadPref(key, fallback) {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null && v !== "" ? v : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+  function savePref(key, val) {
+    try {
+      if (val === null || val === undefined || val === "") localStorage.removeItem(key);
+      else localStorage.setItem(key, String(val));
+    } catch (_) {}
+  }
+
   const state = {
     data: null,
     tab: "overview",
-    yearFilter: "pv",
-    benefitsRange: "12m", // "12m" | "all" | "YYYY"
-    haMode: "matched", // "matched" (giorni distributore) | "full" (mese intero HA)
-    drillMonth: "",
+    heroRange: loadPref("solarbill_hero_range", "all"), // "all" | "12m" | "YYYY"
+    yearFilter: loadPref("solarbill_year_filter", "pv"),
+    benefitsRange: loadPref("solarbill_benefits_range", "12m"), // "12m" | "all" | "YYYY"
+    haMode: loadPref("solarbill_ha_mode", "matched"), // "matched" (giorni distributore) | "full" (mese intero HA)
+    drillMonth: loadPref("solarbill_drill_month", ""),
     uploadKind: "auto",
     uploadResults: [],
     panelSearch: "",
@@ -142,8 +158,9 @@
     try {
       state.data = await apiGet(url);
       state.lastSyncAt = Date.now();
-      if (!state.drillMonth && state.data.months?.length) {
-        state.drillMonth = state.data.months[state.data.months.length - 1].month;
+      if (state.data.months?.length) {
+        const hasDrill = state.drillMonth && state.data.months.some((m) => m.month === state.drillMonth);
+        if (!hasDrill) state.drillMonth = state.data.months[state.data.months.length - 1].month;
       }
       updateHeader();
       render();
@@ -403,6 +420,105 @@
   }
 
   // ---------------- TAB 1: OVERVIEW ----------------
+  function computeHeroMetrics(range) {
+    const s = state.data.summary;
+    const cfg = state.data.config || {};
+    const { dist } = getLabels();
+    const months = state.data.months || [];
+    const pvRows = months.filter((m) => m.is_pv_era);
+    const genStr = String(state.data.generated_at || "");
+    const curYm = genStr.slice(0, 7);
+    const curDay = parseInt(genStr.slice(8, 10), 10) || 1;
+    const yoy = s.yoy_ytd || {};
+    const yoyLine = yoy.available
+      ? `<br/>YTD ${yoy.year} vs ${yoy.prev_year} (${yoy.days}gg)${yoy.solar_pct !== null && yoy.solar_pct !== undefined ? ` · solare ${fmtSigned(yoy.solar_pct, 1, "%")}` : (yoy.prelievo_pct !== null && yoy.prelievo_pct !== undefined ? ` · prel. ${fmtSigned(yoy.prelievo_pct, 1, "%")}` : "")}`
+      : "";
+
+    if (range === "all") {
+      const baseYr = s.baseline_year || null;
+      const cmpLbl = s.compare_label || (baseYr ? `vs ${baseYr}` : (s.compare_year ? `(${s.compare_year})` : ""));
+      return {
+        hasCompare: !!baseYr,
+        prelLabel: baseYr ? `Prelievo ${cmpLbl}` : `Prelievo ${dist}${cmpLbl ? ` · ${cmpLbl}` : ""}`,
+        prelValue: baseYr ? (s.riduzione_prelievo_pct !== null ? `−${fmtNum(s.riduzione_prelievo_pct, 1)}%` : "—") : `${fmtNum(s.prelievo_compare_asm ?? s.pv_asm_prelievo, 0)} kWh`,
+        prelSub: baseYr ? `${fmtNum(s.prelievo_compare_asm ?? s.prelievo_2026_asm, 0)} vs ${fmtNum(s.prelievo_baseline_asm ?? s.prelievo_2025_asm, 0)} kWh${yoyLine}` : `Nessun anno pre-FV caricato${yoyLine}`,
+        ssPct: s.pv_autosufficienza_pct,
+        ssSub: baseYr ? `Evitati ${fmtNum(s.riduzione_prelievo_kwh, 0)} kWh` : `Autocons. ${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh`,
+        solar: s.pv_tesla_solar,
+        imm: s.pv_asm_immissione,
+        ac: s.pv_autoconsumo_kwh,
+        acEur: s.pv_risparmio_ac_eur,
+      };
+    }
+
+    const rows = range === "12m"
+      ? pvRows.filter((m) => !(m.month === curYm && curDay < 5 && (m.tesla_solar || 0) <= 0.01 && (m.beneficio_totale_eur || 0) === 0)).slice(-12)
+      : pvRows.filter((m) => m.month.startsWith(`${range}-`));
+
+    const solar = rows.reduce((a, m) => a + (Number(m.tesla_solar) || 0), 0);
+    const imm = rows.reduce((a, m) => a + (Number(m.asm_immissione ?? m.shelly_immissione_full) || 0), 0);
+    const ac = rows.reduce((a, m) => a + (Number(m.autoconsumo_kwh) || 0), 0);
+    const acEur = rows.reduce((a, m) => a + (Number(m.risparmio_autoconsumo_eur) || 0), 0);
+    const imp = rows.reduce((a, m) => a + (Number(m.asm_prelievo ?? m.shelly_prelievo_full) || 0), 0);
+    const ssPct = (ac + imp) > 0 ? (ac / (ac + imp) * 100) : null;
+
+    const actYr = String(cfg.data_attivazione || "").slice(0, 4);
+    const prePvByMonth = {};
+    const prePvFallback = {};
+    months.forEach((m) => {
+      if (m.is_pv_era) return;
+      const mp = m.asm_prelievo ?? m.shelly_prelievo_full;
+      if (mp === null || mp === undefined) return;
+      const calM = parseInt(m.month.slice(5, 7), 10);
+      const yr = m.month.slice(0, 4);
+      prePvFallback[calM] = { yr, val: Number(mp) };
+      if (!actYr || yr < actYr) prePvByMonth[calM] = { yr, val: Number(mp) };
+    });
+    Object.keys(prePvFallback).forEach((k) => { if (!prePvByMonth[k]) prePvByMonth[k] = prePvFallback[k]; });
+
+    let pvSum = 0, preSum = 0, onlyEarlyCurrent = rows.length > 0;
+    const matchedYears = [];
+    rows.forEach((m) => {
+      if (m.month === curYm && curDay < 15) return;
+      onlyEarlyCurrent = false;
+      const mp = m.asm_prelievo ?? m.shelly_prelievo_full;
+      const calM = parseInt(m.month.slice(5, 7), 10);
+      if (mp !== null && mp !== undefined && prePvByMonth[calM]) {
+        pvSum += Number(mp);
+        preSum += prePvByMonth[calM].val;
+        matchedYears.push(prePvByMonth[calM].yr);
+      }
+    });
+
+    const periodTag = range === "12m" ? "12m" : range;
+    if (matchedYears.length > 0 && preSum > 0) {
+      const counts = {};
+      matchedYears.forEach((y) => { counts[y] = (counts[y] || 0) + 1; });
+      const refYear = Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || b.localeCompare(a))[0];
+      const redKwh = preSum - pvSum;
+      const redPct = (redKwh / preSum) * 100;
+      return {
+        hasCompare: true,
+        prelLabel: `Prelievo vs pre-FV ${refYear} (${matchedYears.length}m)`,
+        prelValue: `−${fmtNum(redPct, 1)}%`,
+        prelSub: `${fmtNum(pvSum, 0)} vs ${fmtNum(preSum, 0)} kWh${range === "12m" ? yoyLine : ""}`,
+        ssPct,
+        ssSub: `Evitati ${fmtNum(redKwh, 0)} kWh`,
+        solar, imm, ac, acEur,
+      };
+    }
+
+    return {
+      hasCompare: false,
+      prelLabel: `Prelievo ${dist} (${periodTag})`,
+      prelValue: `${fmtNum(imp, 0)} kWh`,
+      prelSub: onlyEarlyCurrent ? "Mese in corso · confronto a mese completo" : "Nessun mese pre-FV corrispondente",
+      ssPct,
+      ssSub: `Autocons. ${fmtNum(ac, 0)} kWh`,
+      solar, imm, ac, acEur,
+    };
+  }
+
   function renderOverview() {
     const s = state.data.summary;
     const pb = s.payback;
@@ -411,6 +527,16 @@
     const pvRows = state.data.months.filter((m) => m.is_pv_era);
     const pvYears = [...new Set(pvRows.map((m) => m.month.slice(0, 4)))].sort().reverse();
     const curYm = (state.data.generated_at || "").slice(0, 7);
+    const showHeroFilter = pvYears.length > 1 || pvRows.length > 12;
+    const effHeroRange = (
+      state.heroRange === "all" ||
+      state.heroRange === "12m" ||
+      pvYears.includes(state.heroRange)
+    ) ? state.heroRange : "all";
+    const hm = computeHeroMetrics(effHeroRange);
+    if (state.benefitsRange !== "12m" && state.benefitsRange !== "all" && !pvYears.includes(state.benefitsRange)) {
+      state.benefitsRange = "12m";
+    }
     const nonEmptyPvRows = pvRows.filter((m) => !(
       m.month === curYm &&
       (m.beneficio_totale_eur || 0) === 0 &&
@@ -452,23 +578,11 @@
         </div>
       </section>` : "";
 
-    const yoy = s.yoy_ytd || {};
-    const cmpLbl = s.compare_label || (baseYr ? `vs ${baseYr}` : (cmpYr ? `(${cmpYr})` : ""));
-    const yoyLine = yoy.available
-      ? `<br/>YTD ${yoy.year} vs ${yoy.prev_year} (${yoy.days}gg)${yoy.solar_pct !== null && yoy.solar_pct !== undefined ? ` · solare ${fmtSigned(yoy.solar_pct, 1, "%")}` : (yoy.prelievo_pct !== null && yoy.prelievo_pct !== undefined ? ` · prel. ${fmtSigned(yoy.prelievo_pct, 1, "%")}` : "")}`
-      : "";
-    const prelStatHtml = baseYr
-      ? `
+    const prelStatHtml = `
             <div class="hero-stat">
-              <div class="hero-stat-label">Prelievo ${esc(cmpLbl)}</div>
-              <div class="hero-stat-value kpi-green">${s.riduzione_prelievo_pct !== null ? `−${fmtNum(s.riduzione_prelievo_pct, 1)}%` : "—"}</div>
-              <div class="hero-stat-sub">${fmtNum(s.prelievo_compare_asm ?? s.prelievo_2026_asm, 0)} vs ${fmtNum(s.prelievo_baseline_asm ?? s.prelievo_2025_asm, 0)} kWh${yoyLine}</div>
-            </div>`
-      : `
-            <div class="hero-stat">
-              <div class="hero-stat-label">Prelievo ${esc(dist)}${cmpLbl ? ` · ${esc(cmpLbl)}` : ""}</div>
-              <div class="hero-stat-value">${fmtNum(s.prelievo_compare_asm ?? s.pv_asm_prelievo, 0)} kWh</div>
-              <div class="hero-stat-sub">Nessun anno pre-FV caricato${yoyLine}</div>
+              <div class="hero-stat-label">${esc(hm.prelLabel)}</div>
+              <div class="hero-stat-value ${hm.hasCompare ? "kpi-green" : ""}">${esc(hm.prelValue)}</div>
+              <div class="hero-stat-sub">${hm.prelSub}</div>
             </div>`;
 
     return `
@@ -497,22 +611,33 @@
               <span class="f-chip accent-green">Costo netto <b>${fmtEur(pb.investimento_netto_fiscale, 0)}</b></span>
             </div>
           </div>
-          <div class="hero-stats-grid">
-            ${prelStatHtml}
-            <div class="hero-stat">
-              <div class="hero-stat-label">Autosufficienza FV</div>
-              <div class="hero-stat-value">${fmtNum(s.pv_autosufficienza_pct, 1)}%</div>
-              <div class="hero-stat-sub">${baseYr ? `Evitati ${fmtNum(s.riduzione_prelievo_kwh, 0)} kWh` : `Autocons. ${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh`}</div>
-            </div>
-            <div class="hero-stat">
-              <div class="hero-stat-label">Produzione Solare</div>
-              <div class="hero-stat-value kpi-amber">${fmtNum(s.pv_tesla_solar, 0)} kWh</div>
-              <div class="hero-stat-sub">Immessa ${esc(dist)}: ${fmtNum(s.pv_asm_immissione, 0)} kWh</div>
-            </div>
-            <div class="hero-stat">
-              <div class="hero-stat-label">Autoconsumo</div>
-              <div class="hero-stat-value kpi-primary">${fmtNum(s.pv_autoconsumo_kwh, 0)} kWh</div>
-              <div class="hero-stat-sub">Valore: ${fmtEur(s.pv_risparmio_ac_eur, 0)}</div>
+          <div class="hero-stats-wrap">
+            ${showHeroFilter ? `
+            <div class="hero-range-bar">
+              <span class="hero-range-label">Periodo</span>
+              <div class="hero-range-pills" role="group" aria-label="Filtro periodo riepilogo energia">
+                <button type="button" class="hero-pill ${effHeroRange === "all" ? "active" : ""}" data-herorange="all">Tutto</button>
+                <button type="button" class="hero-pill ${effHeroRange === "12m" ? "active" : ""}" data-herorange="12m">12m</button>
+                ${pvYears.map((y) => `<button type="button" class="hero-pill ${effHeroRange === y ? "active" : ""}" data-herorange="${esc(y)}">${esc(y)}</button>`).join("")}
+              </div>
+            </div>` : ""}
+            <div class="hero-stats-grid">
+              ${prelStatHtml}
+              <div class="hero-stat">
+                <div class="hero-stat-label">Autosufficienza FV</div>
+                <div class="hero-stat-value">${hm.ssPct !== null && hm.ssPct !== undefined ? `${fmtNum(hm.ssPct, 1)}%` : "—"}</div>
+                <div class="hero-stat-sub">${esc(hm.ssSub)}</div>
+              </div>
+              <div class="hero-stat">
+                <div class="hero-stat-label">Produzione Solare</div>
+                <div class="hero-stat-value kpi-amber">${fmtNum(hm.solar, 0)} kWh</div>
+                <div class="hero-stat-sub">Immessa ${esc(dist)}: ${fmtNum(hm.imm, 0)} kWh</div>
+              </div>
+              <div class="hero-stat">
+                <div class="hero-stat-label">Autoconsumo</div>
+                <div class="hero-stat-value kpi-primary">${fmtNum(hm.ac, 0)} kWh</div>
+                <div class="hero-stat-sub">Valore: ${fmtEur(hm.acEur, 0)}</div>
+              </div>
             </div>
           </div>
         </div>
@@ -1771,14 +1896,33 @@
       });
     }
 
+    document.querySelectorAll("[data-herorange]").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.heroRange = b.dataset.herorange;
+        savePref("solarbill_hero_range", state.heroRange);
+        render();
+      });
+    });
     document.querySelectorAll("[data-year]").forEach((b) => {
-      b.addEventListener("click", () => { state.yearFilter = b.dataset.year; render(); });
+      b.addEventListener("click", () => {
+        state.yearFilter = b.dataset.year;
+        savePref("solarbill_year_filter", state.yearFilter);
+        render();
+      });
     });
     document.querySelectorAll("[data-benrange]").forEach((b) => {
-      b.addEventListener("click", () => { state.benefitsRange = b.dataset.benrange; render(); });
+      b.addEventListener("click", () => {
+        state.benefitsRange = b.dataset.benrange;
+        savePref("solarbill_benefits_range", state.benefitsRange);
+        render();
+      });
     });
     document.querySelectorAll("[data-hamode]").forEach((b) => {
-      b.addEventListener("click", () => { state.haMode = b.dataset.hamode; render(); });
+      b.addEventListener("click", () => {
+        state.haMode = b.dataset.hamode;
+        savePref("solarbill_ha_mode", state.haMode);
+        render();
+      });
     });
     document.querySelectorAll("[data-edit-month]").forEach((b) => {
       b.addEventListener("click", () => openMonthModal(b.dataset.editMonth));
@@ -1788,6 +1932,7 @@
     if (drillSel) {
       drillSel.addEventListener("change", () => {
         state.drillMonth = drillSel.value;
+        savePref("solarbill_drill_month", state.drillMonth);
         loadData({ month: state.drillMonth });
       });
     }

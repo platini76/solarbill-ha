@@ -33,7 +33,7 @@ PORT = int(os.environ.get("PORT", "8099"))
 store = JsonStore(DATA_PATH)
 ha_client = HAStatsClient()
 
-APP_VERSION = "2.0.0-beta.15"
+APP_VERSION = "2.0.0-beta.16"
 GITHUB_REPO_URL = "https://github.com/platini76/solarbill-ha"
 GITHUB_SPONSORS_URL = "https://github.com/sponsors/platini76"
 BMC_URL = "https://buymeacoffee.com/platini76"
