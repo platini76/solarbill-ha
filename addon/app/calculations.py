@@ -1073,6 +1073,7 @@ def compute_dashboard(
 
         # Missing days info (activation month only expects days from activation_date onward)
         is_current_month = ym == today_str[:7]
+        is_incipient_month = is_current_month and (today_date.day < 5) and (ym != activation_ym)
         expected_days = int(today_str[8:10]) if is_current_month else dim
         expected_imm_days = (
             max(1, dim - int(activation_date[8:10]) + 1)
@@ -1092,17 +1093,26 @@ def compute_dashboard(
             prel_2026_tesla += te_prel_m or 0.0
 
         if is_pv_era:
-            pv_active_months += 1
             if ym == activation_ym and is_current_month:
                 act_day = int(activation_date[8:10])
-                m_equiv = max(0.1, max(1, int(today_str[8:10]) - act_day + 1) / dim)
+                m_equiv = max(1, int(today_str[8:10]) - act_day + 1) / dim
             elif ym == activation_ym:
                 act_day = int(activation_date[8:10])
-                m_equiv = max(0.1, (dim - act_day + 1) / dim)
+                m_equiv = max(1, dim - act_day + 1) / dim
             elif is_current_month:
-                m_equiv = max(0.1, int(today_str[8:10]) / dim)
+                has_cur_flow = (
+                    (solar_kwh or 0.0) > 0.01
+                    or (asm_prel or 0.0) > 0.01
+                    or (asm_imm or 0.0) > 0.01
+                    or (ha_full.get("shelly_prelievo") or 0.0) > 0.01
+                    or (ha_full.get("shelly_immissione") or 0.0) > 0.01
+                )
+                m_equiv = 0.0 if (today_date.day == 1 and not has_cur_flow) else (today_date.day / dim)
             else:
                 m_equiv = 1.0
+
+            if not (is_incipient_month and m_equiv == 0.0 and beneficio_tot_eur == 0.0):
+                pv_active_months += 1
             pv_active_equiv_months += m_equiv
 
             pv_asm_prel += asm_prel or 0.0
@@ -1128,6 +1138,7 @@ def compute_dashboard(
             pv_history.append({
                 "month": ym,
                 "m_equiv": m_equiv,
+                "is_incipient": is_incipient_month,
                 "ben_eur": beneficio_tot_eur,
                 "risp_ac_eur": risp_ac_eur,
                 "gse_eff": gse_eff,
@@ -1357,6 +1368,8 @@ def compute_dashboard(
             covered_by_bim.add(pv_rows[i - 1]["month"])
     if not needs_setup:
         for m in pv_rows:
+            if m["month"] == today_str[:7]:
+                continue
             if m["unoenergy_eur"] is None and m["month"] not in covered_by_bim:
                 missing_alerts.append({
                     "month": m["month"],
@@ -1383,7 +1396,8 @@ def compute_dashboard(
 
     annual_factor = 12.0 / pv_active_equiv_months if pv_active_equiv_months > 0 else 0.0
 
-    # Recent trailing 12-month window (capped cleanly at 12.0 equiv months when history > 12m)
+    # Recent trailing 12-month window (skip incipient day 1-4 current month when real history exists)
+    has_non_incipient = any(not e.get("is_incipient") and float(e["m_equiv"]) > 0.0 for e in pv_history)
     win_months = 0.0
     win_ac_eur = 0.0
     win_gse_eur = 0.0
@@ -1394,6 +1408,8 @@ def compute_dashboard(
     win_batt_out = 0.0
     win_batt_gain_eur = 0.0
     for entry in reversed(pv_history):
+        if has_non_incipient and entry.get("is_incipient"):
+            continue
         me = float(entry["m_equiv"])
         if me <= 0.0:
             continue
@@ -1526,9 +1542,112 @@ def compute_dashboard(
 
     pv_tot_need = pv_autoconsumo_kwh + pv_asm_prel
     pv_autosufficienza = (pv_autoconsumo_kwh / pv_tot_need * 100.0) if pv_tot_need > 0 else 0.0
-    riduzione_prelievo_pct = (
-        (prel_2025_asm - prel_2026_asm) / prel_2025_asm * 100.0 if prel_2025_asm > 0 else None
-    )
+
+    # Smart Pre-FV vs PV-era matched-month grid import comparison (never breaks on Jan 1)
+    pre_pv_by_cal_month: dict[int, tuple[str, float]] = {}
+    pre_pv_years: set[str] = set()
+    for m in months_out:
+        if m["month"] >= activation_ym:
+            continue
+        mp = m["asm_prelievo"] if m["asm_prelievo"] is not None else m["shelly_prelievo_full"]
+        if mp is None:
+            continue
+        m_num_c = int(m["month"][5:7])
+        yr_c = m["month"][:4]
+        pre_pv_by_cal_month[m_num_c] = (yr_c, float(mp))
+        pre_pv_years.add(yr_c)
+    pre_pv_year = max(pre_pv_years) if pre_pv_years else None
+
+    recent_pv_candidates = [
+        m for m in pv_rows
+        if not (
+            m["month"] == today_str[:7]
+            and today_date.day < 5
+            and m["month"] != activation_ym
+            and (m["asm_prelievo"] is None or m["asm_prelievo"] <= 0.01)
+            and (m["shelly_prelievo_full"] is None or m["shelly_prelievo_full"] <= 0.01)
+            and (m["tesla_solar"] is None or m["tesla_solar"] <= 0.01)
+        )
+    ][-12:]
+
+    matched_pv_prel = 0.0
+    matched_pre_pv_prel = 0.0
+    matched_months = 0
+    for m in recent_pv_candidates:
+        mp_pv = m["asm_prelievo"] if m["asm_prelievo"] is not None else m["shelly_prelievo_full"]
+        m_num_c = int(m["month"][5:7])
+        if mp_pv is not None and m_num_c in pre_pv_by_cal_month:
+            matched_pv_prel += float(mp_pv)
+            matched_pre_pv_prel += pre_pv_by_cal_month[m_num_c][1]
+            matched_months += 1
+
+    if matched_months > 0 and matched_pre_pv_prel > 0:
+        eff_baseline_year = pre_pv_year
+        compare_label = f"vs pre-FV {pre_pv_year} ({matched_months}m)"
+        eff_compare_asm = matched_pv_prel
+        eff_baseline_asm = matched_pre_pv_prel
+        riduzione_prelievo_kwh = matched_pre_pv_prel - matched_pv_prel
+        riduzione_prelievo_pct: float | None = riduzione_prelievo_kwh / matched_pre_pv_prel * 100.0
+    else:
+        eff_baseline_year = None
+        compare_label = f"Ultimi {len(recent_pv_candidates)} mesi" if recent_pv_candidates else "Era FV"
+        eff_compare_asm = sum(
+            float(m["asm_prelievo"] if m["asm_prelievo"] is not None else (m["shelly_prelievo_full"] or 0.0))
+            for m in recent_pv_candidates
+        )
+        eff_baseline_asm = 0.0
+        riduzione_prelievo_kwh = 0.0
+        riduzione_prelievo_pct = None
+
+    # Optional YTD same-day YoY comparison once new year has >= 15 matched days
+    yoy_ytd: dict[str, Any] = {"available": False, "year": today_date.year, "prev_year": today_date.year - 1, "days": 0}
+    act_year = int(activation_ym[:4]) if len(activation_ym) >= 4 and activation_ym[:4].isdigit() else today_date.year
+    if today_date.year > act_year:
+        cur_y = today_date.year
+        prv_y = cur_y - 1
+        sol_map = ha_daily.get("tesla_solar", {})
+        cur_p_sum = 0.0
+        prv_p_sum = 0.0
+        cur_s_sum = 0.0
+        prv_s_sum = 0.0
+        yoy_days = 0
+        yoy_sol_days = 0
+        for d_cur_str in sorted(set(asm_daily.keys()) | set(sh_prel_map.keys()) | set(sol_map.keys())):
+            if not d_cur_str.startswith(f"{cur_y}-") or d_cur_str > today_str:
+                continue
+            mm_dd = d_cur_str[5:10]
+            if mm_dd == "02-29":
+                continue
+            d_prv_str = f"{prv_y}-{mm_dd}"
+            cur_pv = asm_daily.get(d_cur_str, {}).get("prelievo")
+            if cur_pv is None:
+                cur_pv = sh_prel_map.get(d_cur_str)
+            prv_pv = asm_daily.get(d_prv_str, {}).get("prelievo")
+            if prv_pv is None:
+                prv_pv = sh_prel_map.get(d_prv_str)
+            if cur_pv is not None and prv_pv is not None:
+                cur_p_sum += float(cur_pv)
+                prv_p_sum += float(prv_pv)
+                yoy_days += 1
+            cur_sv = sol_map.get(d_cur_str)
+            prv_sv = sol_map.get(d_prv_str)
+            if cur_sv is not None and prv_sv is not None:
+                cur_s_sum += float(cur_sv)
+                prv_s_sum += float(prv_sv)
+                yoy_sol_days += 1
+        if yoy_days >= 15:
+            yoy_ytd = {
+                "available": True,
+                "year": cur_y,
+                "prev_year": prv_y,
+                "days": yoy_days,
+                "prelievo_cur": round(cur_p_sum, 1),
+                "prelievo_prev": round(prv_p_sum, 1),
+                "prelievo_pct": _r((cur_p_sum - prv_p_sum) / prv_p_sum * 100.0, 1) if prv_p_sum > 0 else None,
+                "solar_cur": round(cur_s_sum, 1),
+                "solar_prev": round(prv_s_sum, 1),
+                "solar_pct": _r((cur_s_sum - prv_s_sum) / prv_s_sum * 100.0, 1) if (yoy_sol_days >= 15 and prv_s_sum > 0) else None,
+            }
     pv_prezzo_marg_medio = (sum(pv_marg_prices) / len(pv_marg_prices)) if pv_marg_prices else None
     diagnostics = _build_diagnostics(
         months_out=months_out,
@@ -1642,15 +1761,19 @@ def compute_dashboard(
             "fasce_arera": fasce_summary,
             "available_years": available_years,
             "compare_year": compare_year,
-            "baseline_year": baseline_year,
-            "prelievo_baseline_asm": round(prel_2025_asm, 2),
-            "prelievo_compare_asm": round(prel_2026_asm, 2),
+            "baseline_year": eff_baseline_year,
+            "pre_pv_year": pre_pv_year,
+            "compare_label": compare_label,
+            "compare_matched_months": matched_months,
+            "yoy_ytd": yoy_ytd,
+            "prelievo_baseline_asm": round(eff_baseline_asm, 2),
+            "prelievo_compare_asm": round(eff_compare_asm, 2),
             "prelievo_2025_asm": round(prel_2025_asm, 2),
             "prelievo_2025_shelly": round(prel_2025_shelly, 2),
             "prelievo_2026_asm": round(prel_2026_asm, 2),
             "prelievo_2026_shelly": round(prel_2026_shelly, 2),
             "prelievo_2026_tesla": round(prel_2026_tesla, 2),
-            "riduzione_prelievo_kwh": round(prel_2025_asm - prel_2026_asm, 2),
+            "riduzione_prelievo_kwh": round(riduzione_prelievo_kwh, 2),
             "riduzione_prelievo_pct": _r(riduzione_prelievo_pct, 1),
             "pv_active_months": pv_active_months,
             "pv_active_equiv_months": round(pv_active_equiv_months, 2),

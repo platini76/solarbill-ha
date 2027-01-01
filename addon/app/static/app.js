@@ -5,6 +5,7 @@
     data: null,
     tab: "overview",
     yearFilter: "pv",
+    benefitsRange: "12m", // "12m" | "all" | "YYYY"
     haMode: "matched", // "matched" (giorni distributore) | "full" (mese intero HA)
     drillMonth: "",
     uploadKind: "auto",
@@ -327,6 +328,7 @@
       grid += `<text x="${padL - 6}" y="${Number(ty) + 4}" text-anchor="end" font-size="10.5" fill="var(--muted)">${Math.round(v)}€</text>`;
     }
 
+    const yearsSet = new Set(rows.map((r) => r.month.slice(0, 4)));
     let bars = "";
     rows.forEach((m, i) => {
       const cx = padL + i * slotW + slotW / 2;
@@ -342,7 +344,11 @@
         const yB = y(bill);
         bars += `<rect x="${(cx + 1).toFixed(1)}" y="${yB.toFixed(1)}" width="${barW.toFixed(1)}" height="${(y(0) - yB).toFixed(1)}" fill="var(--red)" rx="2"><title>${fmtMonth(m.month)} — Bolletta ${esc(forn)} (netto RAI): ${fmtEur(bill)}</title></rect>`;
       }
-      bars += `<text x="${cx.toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="10.5" fill="var(--muted)">${MONTH_NAMES[parseInt(m.month.slice(5, 7), 10)]}</text>`;
+      const mShort = MONTH_NAMES[parseInt(m.month.slice(5, 7), 10)];
+      const xLbl = yearsSet.size > 1 ? `${mShort} ${m.month.slice(2, 4)}` : mShort;
+      if (rows.length <= 14 || i % 2 === 0 || i === rows.length - 1) {
+        bars += `<text x="${cx.toFixed(1)}" y="${H - 14}" text-anchor="middle" font-size="10" fill="var(--muted)">${xLbl}</text>`;
+      }
     });
 
     return `
@@ -403,6 +409,21 @@
     const cfg = state.data.config;
     const { forn, dist, bonus } = getLabels();
     const pvRows = state.data.months.filter((m) => m.is_pv_era);
+    const pvYears = [...new Set(pvRows.map((m) => m.month.slice(0, 4)))].sort().reverse();
+    const curYm = (state.data.generated_at || "").slice(0, 7);
+    const nonEmptyPvRows = pvRows.filter((m) => !(
+      m.month === curYm &&
+      (m.beneficio_totale_eur || 0) === 0 &&
+      (m.tesla_solar || 0) === 0 &&
+      (m.unoenergy_eur || 0) === 0
+    ));
+    let benRows = pvRows;
+    if (state.benefitsRange === "12m") {
+      benRows = (nonEmptyPvRows.length ? nonEmptyPvRows : pvRows).slice(-12);
+    } else if (state.benefitsRange !== "all") {
+      const yRows = pvRows.filter((m) => m.month.startsWith(`${state.benefitsRange}-`));
+      benRows = yRows.length ? yRows : (nonEmptyPvRows.length ? nonEmptyPvRows : pvRows).slice(-12);
+    }
     const alerts = state.data.missing_alerts || [];
     const pctNet = Math.min(100, Math.max(0, Number(pb.pct_ripagato_netto || 0)));
     const totBenGross = Math.max(0.01, (s.pv_risparmio_ac_eur || 0) + (s.pv_gse_totale_eur || 0));
@@ -431,18 +452,23 @@
         </div>
       </section>` : "";
 
+    const yoy = s.yoy_ytd || {};
+    const cmpLbl = s.compare_label || (baseYr ? `vs ${baseYr}` : (cmpYr ? `(${cmpYr})` : ""));
+    const yoyLine = yoy.available
+      ? `<br/>YTD ${yoy.year} vs ${yoy.prev_year} (${yoy.days}gg)${yoy.solar_pct !== null && yoy.solar_pct !== undefined ? ` · solare ${fmtSigned(yoy.solar_pct, 1, "%")}` : (yoy.prelievo_pct !== null && yoy.prelievo_pct !== undefined ? ` · prel. ${fmtSigned(yoy.prelievo_pct, 1, "%")}` : "")}`
+      : "";
     const prelStatHtml = baseYr
       ? `
             <div class="hero-stat">
-              <div class="hero-stat-label">Prelievo ${esc(cmpYr)} vs ${esc(baseYr)}</div>
+              <div class="hero-stat-label">Prelievo ${esc(cmpLbl)}</div>
               <div class="hero-stat-value kpi-green">${s.riduzione_prelievo_pct !== null ? `−${fmtNum(s.riduzione_prelievo_pct, 1)}%` : "—"}</div>
-              <div class="hero-stat-sub">${fmtNum(s.prelievo_compare_asm ?? s.prelievo_2026_asm, 0)} vs ${fmtNum(s.prelievo_baseline_asm ?? s.prelievo_2025_asm, 0)} kWh</div>
+              <div class="hero-stat-sub">${fmtNum(s.prelievo_compare_asm ?? s.prelievo_2026_asm, 0)} vs ${fmtNum(s.prelievo_baseline_asm ?? s.prelievo_2025_asm, 0)} kWh${yoyLine}</div>
             </div>`
       : `
             <div class="hero-stat">
-              <div class="hero-stat-label">Prelievo ${esc(dist)}${cmpYr ? ` (${esc(cmpYr)})` : ""}</div>
+              <div class="hero-stat-label">Prelievo ${esc(dist)}${cmpLbl ? ` · ${esc(cmpLbl)}` : ""}</div>
               <div class="hero-stat-value">${fmtNum(s.prelievo_compare_asm ?? s.pv_asm_prelievo, 0)} kWh</div>
-              <div class="hero-stat-sub">Nessun anno pre-FV caricato</div>
+              <div class="hero-stat-sub">Nessun anno pre-FV caricato${yoyLine}</div>
             </div>`;
 
     return `
@@ -494,7 +520,7 @@
 
       <div class="kpi-grid">
         <div class="kpi-card c-green">
-          <div class="kpi-label">Beneficio cumulato FV (${s.pv_active_months} mesi)</div>
+          <div class="kpi-label">Beneficio cumulato FV (${s.pv_active_equiv_months > 0 ? `${fmtNum(s.pv_active_equiv_months, 1)} mesi` : `${s.pv_active_months} mesi`})</div>
           <div class="kpi-value kpi-green">${fmtEur(pb.beneficio_cumulato_con_stime, 0)}</div>
           <div class="split-bar" title="${acPct}% risparmio consumi evitati / ${gsePct}% incasso energia venduta (GSE)">
             <div class="split-ac" style="width:${acPct}%"></div>
@@ -539,8 +565,14 @@
               <h3 class="card-title">Benefici vs Spese mensili (era FV)</h3>
               <div class="card-sub">Autoconsumo risparmiato + GSE RID rispetto alle bollette ${esc(forn)}</div>
             </div>
+            ${pvYears.length > 1 || pvRows.length > 12 ? `
+            <div class="btn-group">
+              <button type="button" data-benrange="12m" class="${state.benefitsRange === "12m" ? "active" : ""}">12 mesi</button>
+              ${pvYears.map((y) => `<button type="button" data-benrange="${esc(y)}" class="${state.benefitsRange === y ? "active" : ""}">${esc(y)}</button>`).join("")}
+              ${pvRows.length > 12 ? `<button type="button" data-benrange="all" class="${state.benefitsRange === "all" ? "active" : ""}">Tutto</button>` : ""}
+            </div>` : ""}
           </div>
-          <div class="chart-box">${buildBenefitsBarSvg(pvRows)}</div>
+          <div class="chart-box">${buildBenefitsBarSvg(benRows)}</div>
         </div>
       </div>
 
@@ -1741,6 +1773,9 @@
 
     document.querySelectorAll("[data-year]").forEach((b) => {
       b.addEventListener("click", () => { state.yearFilter = b.dataset.year; render(); });
+    });
+    document.querySelectorAll("[data-benrange]").forEach((b) => {
+      b.addEventListener("click", () => { state.benefitsRange = b.dataset.benrange; render(); });
     });
     document.querySelectorAll("[data-hamode]").forEach((b) => {
       b.addEventListener("click", () => { state.haMode = b.dataset.hamode; render(); });
