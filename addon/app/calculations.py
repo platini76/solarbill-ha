@@ -532,7 +532,7 @@ def _build_diagnostics(
                 gse_overdue.append(f"{ym} ({why}, valuta attesa {exp['val_range']})")
             elif today_date > exp["fattura_due"]:
                 gse_pending_inv.append(f"{ym} (fattura {exp['fattura_lbl']} · valuta {exp['val_range']})")
-            else:
+            elif ym != today_date.strftime("%Y-%m"):
                 gse_on_track.append(f"{ym} (mis. {exp['acq_range']} · fatt. {exp['fattura_lbl']} · val. {exp['val_range']})")
     if regime_gse == "SSP":
         items.append({
@@ -1228,18 +1228,6 @@ def compute_dashboard(
                         "short": short_txt,
                         "meta": meta_est,
                         "message": f"{ym}: {short_txt} ({meta_est})",
-                    })
-                else:
-                    short_txt = f"Mis. {exp_gse['acq_range']} · Val. {exp_gse['val_range']}"
-                    missing_alerts.append({
-                        "month": ym,
-                        "source": "gse",
-                        "type": "gse_missing",
-                        "severity": "info",
-                        "status": "Nei termini",
-                        "short": short_txt,
-                        "meta": meta_est,
-                        "message": f"{ym}: GSE nei termini — {short_txt} ({meta_est})",
                     })
             elif not needs_setup and regime_gse != "SSP" and gse_rid_raw is not None and not doc_num:
                 missing_alerts.append({
